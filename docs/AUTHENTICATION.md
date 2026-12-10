@@ -35,6 +35,9 @@ remain independent. STS uses access tokens; BI/CC use ID tokens.
 
 - IDM requires verified HTTPS (HTTP only for loopback tests). No redirect following,
   TLS bypass or automatic retries. Only Oracle-supplied cookies are used unchanged.
+  A cookie scoped to a domain the responding host does not belong to is dropped, as a
+  browser does (seen: a load-balancer route cookie for another Oracle domain on the
+  MTE2 login service); it is never stored or sent. Any other cookie error is fatal.
 - Authorization accepts 2xx or 302/303; sign-in, token exchange and refresh require 2xx.
 - Sign-in must not report failure. Accept only `apiaccount://callback` (optional
   trailing slash), without credentials, port, fragment or extra path, and exactly

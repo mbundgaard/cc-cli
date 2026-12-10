@@ -24,6 +24,7 @@ for (const status of [200, 303]) test(`login preserves authorize cookies (${stat
       assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
       challenge = url.searchParams.get('code_challenge');
       res.writeHead(status, { Location: '/must-not-follow', 'Set-Cookie': [
+        'lb-route=synthetic-route; Domain=other.example; Path=/; Secure; HttpOnly', // Foreign domain: dropped, like a browser.
         `client_id=${clientId}; Path=/; HttpOnly`, 'redirect_uri=apiaccount://callback; Path=/', 'session=synthetic-session; Path=/',
       ] }); res.end('Authorize'); return;
     }
@@ -33,6 +34,7 @@ for (const status of [200, 303]) test(`login preserves authorize cookies (${stat
       assert.ok(req.headers.cookie.includes('client_id=' + clientId));
       assert.ok(req.headers.cookie.includes('redirect_uri=apiaccount://callback'));
       assert.ok(req.headers.cookie.includes('session=synthetic-session'));
+      assert.ok(!req.headers.cookie.includes('lb-route'));
       assert.equal(body.get('password'), password);
       assert.equal(body.get('username'), 'Synthetic_User');
       assert.equal(body.get('orgname'), 'test-enterprise'); // Not the decoded client-ID prefix.
@@ -52,6 +54,14 @@ for (const status of [200, 303]) test(`login preserves authorize cookies (${stat
   assert.doesNotMatch(raw, /not-for-cc|Synthetic!\$\[Only\]/);
   assert.doesNotMatch(result.stdout + result.stderr, /synthetic-id|synthetic-refresh|synthetic-code|synthetic-session|Synthetic!\$\[Only\]/);
   assert.equal(JSON.parse(result.stdout).data.tokens.hasIdToken, true);
+  assert.match(result.stderr, /\[auth authorize\] Ignored 1 cookie\(s\) scoped to a foreign domain; contents withheld/);
+  assert.doesNotMatch(result.stderr, /synthetic-route/);
+});
+for (const [label, cookie] of [['unparsable', '=; Path=/'], ['public-suffix', 'session=synthetic-session; Domain=127.0.0.1; Path=/']]) test(`an ${label} cookie from IDM stays fatal; nothing more is sent`, async t => {
+  const s = await setup(t, (_, res) => { res.writeHead(303, { Location: '/must-not-follow', 'Set-Cookie': [cookie] }); res.end('Authorize'); });
+  const result = await s.run(['auth', 'login', '--password', 'Synthetic!$[Only]']);
+  assert.equal(result.code, 9); assert.equal(s.calls.length, 1);
+  assert.match(result.stderr, /IDM returned an invalid cookie; cookie contents withheld/); assert.doesNotMatch(result.stderr, /synthetic-session/);
 });
 for (const rotated of [true, false]) test(`refresh is password-free, persists ID token and ${rotated ? 'rotated' : 'prior'} refresh token`, async t => {
   const s = await setup(t, async (req, res) => {

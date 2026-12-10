@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Auth: ignore a cookie scoped to a domain the login host does not belong to, as a browser
+  does, instead of failing the login. Oracle's MTE2 login service sends such a load-balancer
+  route cookie on the authorize step. It is never stored or sent and is counted on stderr
+  without its contents; every other cookie error stays fatal.
 - Consolidate public reads, ownership checks, target reads and mutations into one configuration
   exchange lifecycle. Capture metadata is mandatory; no per-topic enablement or inline network
   bypass. Catalogue roles and mutation/read links come from compiled capability metadata.
