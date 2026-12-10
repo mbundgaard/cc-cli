@@ -17,7 +17,8 @@
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
-    "docs/"
+    "docs/",
+    "!docs/ORACLE-TRAINING-TOPICS.md"
   ],
   "engines": {
     "node": ">=22"

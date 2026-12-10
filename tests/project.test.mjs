@@ -6,6 +6,7 @@ test('scaffold stays private with no sibling dependency, test/runtime/private fi
   const pkg = JSON.parse(await readFile('package.json', 'utf8'));
   assert.equal(pkg.private, true); assert.equal(pkg.name, '@muneris/cc-cli'); assert.equal(pkg.bin.cc, 'bin/cc.js');
   assert.ok(!pkg.files.some(file => /tests|src|references|CcCli\.json|\.local/.test(file)));
+  assert.ok(pkg.files.includes('!docs/ORACLE-TRAINING-TOPICS.md')); // A working note, not shipped.
   assert.doesNotMatch(JSON.stringify(pkg.dependencies), /file:|BiCli|StsCli/);
   await assert.rejects(access('.github/workflows/publish.yml'));
 });
