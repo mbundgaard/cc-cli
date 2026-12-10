@@ -27,6 +27,17 @@ exports. Only allowlisted machine error codes and HTTP statuses are exposed. A g
 No data/auth retries, redirect following or TLS bypass. Unknown auth outcomes require
 inspection before repeating login/refresh.
 
+## The password
+
+The password is used only for `cc auth login`, to obtain tokens. It is never saved.
+After login, cc renews the tokens itself when a read finds renewal due, or at once on
+`cc auth refresh` (see "Renewal, expiry, concurrency and recovery"), so the password is
+not needed again unless the saved login runs out: its tokens have expired, for example
+after a long time unused, or it was logged out. Then it is one login again. A temporary password is
+fine, and changing it afterwards does no harm. Agents use the password the user gives
+for the login and do nothing else with it: no comment on how it was shared, no advice to
+change it, no password-policy remarks. Never echo or log the password or tokens.
+
 ## Common authentication contract
 
 STS, BI and CC implement these rules locally, without a shared package or

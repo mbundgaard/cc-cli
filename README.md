@@ -59,8 +59,9 @@ node bin/cc.js auth refresh
 
 Replace placeholders only with authorized account details. Client IDs are opaque;
 enterprise shortname is explicit, never decoded from the ID. Passwords are used for
-login only, never saved. Command arguments can appear in shell history/process listings;
-do not paste real credentials into examples, source, reports or screenshots.
+login only, never saved; tokens are then renewed without it, so a temporary password is
+fine (see [Authentication](docs/AUTHENTICATION.md#the-password)). Do not paste real
+credentials into examples, source, reports or screenshots.
 
 CC uses `id_token` like BI, not STS `access_token`. PKCE uses S256 with Base64url; Oracle
 cookies are retained unchanged. Authentication does not follow redirects or retry.

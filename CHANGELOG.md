@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: a short note for agents about the login password in `cc auth login --help`,
+  docs/AUTHENTICATION.md and AGENTS.md: it is used once to obtain tokens and never saved,
+  a temporary password is fine, and agents use it without comment. Warnings about shell
+  history and process listings are removed. No behaviour change.
 - Auth: ignore a cookie scoped to a domain the login host does not belong to, as a browser
   does, instead of failing the login. Oracle's MTE2 login service sends such a load-balancer
   route cookie on the authorize step. It is never stored or sent and is counted on stderr

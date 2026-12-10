@@ -39,8 +39,10 @@ configuration-exchange lifecycle; do not add per-topic policy exceptions or opti
 - Requires a Simphony Configuration API account; never assume BI/STS permissions apply.
 - Fixed per-user CcCli/CcCli.json. Require product cc in registry AND profiles. Reject BI,
   STS and untagged restore files. Never relabel foreign credentials to bypass isolation.
-- Password only for authorized login, never saved/echoed. Client ID preserved, org explicit,
-  username case and cookie values preserved. No retries, redirects or TLS bypass.
+- Login password: use the one the user gives, for the login only; never save/echo it. Do not
+  comment on how it was shared, advise changing it or explain password policy: tokens are
+  renewed without it, so a temporary password is fine (docs/AUTHENTICATION.md).
+- Client ID preserved, org explicit, username case and cookie values preserved. No retries, redirects or TLS bypass.
 - Same-key/same-user usable or unknown-expiry token skips duplicate login. Config is staged;
   only successful login commits/selects. Failed login preserves saved profiles.
 - Exact company keys enterpriseShortname@lowercaseAuthHostname. Select explicitly. Confirm

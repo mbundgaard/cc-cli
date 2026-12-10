@@ -54,8 +54,9 @@ see [design and implementation status](READ-ONLY-RECORD-HISTORY-DESIGN.md).
 
 Auth login supports `--username` override, saved only on success. Login/refresh accept
 `--quiet` (suppress status diagnostics, not errors) and `--timeout` (seconds per request,
-greater than zero and at most 300, default 30). Password flags can be visible in shell
-history/process listings; never print actual credentials in reports.
+greater than zero and at most 300, default 30). The password is used for the login only
+and never saved ([Authentication](AUTHENTICATION.md#the-password)); never print actual
+credentials in reports.
 
 [Authentication](AUTHENTICATION.md) documents product isolation, PKCE/cookies, renewal,
 expiry, unknown lifetimes and recovery. `server-version` uses an empty JSON body and the
