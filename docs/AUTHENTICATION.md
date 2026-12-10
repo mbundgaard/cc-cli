@@ -8,8 +8,9 @@ succeeded. Live updates, refresh and other task permissions remain unverified.
 
 ## Oracle flow
 
-Requires API account type Simphony Configuration API, its opaque client ID, explicit
-enterprise shortname, username/password and supplied IDM base URL. No credentials or
+Requires API account type Simphony Configuration API, its client ID, username/password
+and supplied IDM base URL. The enterprise short name is read from the client ID (see
+"State and identity"). No credentials or
 URLs are guessed, and BI/STS state is never imported.
 
 1. GET `/oidc-provider/v1/oauth2/authorize` with scope openid, response_type code,
@@ -103,9 +104,22 @@ restore. This is a compatibility safeguard, not a way to certify a manually rela
 credential's entitlement. Never relabel another product's tokens to bypass isolation.
 CC-tagged single-profile snapshots can be restored into a company registry.
 
-Company key: explicit enterpriseShortname plus lowercase auth hostname, excluding
-scheme/port/path/query/fragment. Keep configured URLs intact after validation; client
-IDs retain padding and usernames retain case. Configuration changes are staged, with
+The enterprise short name always comes from the client ID: Oracle issues it as Base64 of
+`<short name>.<UUID>`, and `auth config --client-id` reads the short name from it. There
+is no `--org` option, and a client ID without that form is refused. The client ID itself
+is saved and sent to Oracle unchanged (padding included).
+
+Company key: enterpriseShortname plus lowercase auth hostname, excluding
+scheme/port/path/query/fragment. Keep configured URLs intact after validation; usernames
+retain case.
+
+Saved profiles follow their client ID when the state is loaded. A profile saved with a
+different short name moves to the key its client ID gives, keeping its tokens and
+renewal schedule, and the selection follows it; the file is rewritten on the next state
+change. If that key is already taken by another profile, the profile stays under its old
+key and nothing is merged. A saved profile whose client ID does not carry a short name
+stays listed and usable with its tokens, but login refuses it until `auth config
+--client-id` gives a client ID in Oracle's form. Configuration changes are staged, with
 no mutation to active profiles/tokens until successful login. Failed login preserves them.
 
 Same key and username with unexpired or unknown-expiry ID token skips duplicate login

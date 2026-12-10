@@ -5,7 +5,8 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { StateStore } from '../dist/state.js';
-export const clientId = Buffer.from('00000000-0000-4000-8000-000000000001.00000000-0000-4000-8000-000000000002').toString('base64');
+// Synthetic: Base64 of <short name>.<UUID>, like Oracle's; the short name is test-enterprise.
+export const clientId = Buffer.from('test-enterprise.00000000-0000-4000-8000-000000000002').toString('base64');
 export const tokens = () => ({ idToken: 'synthetic-id', refreshToken: 'synthetic-refresh', codeVerifier: 'a'.repeat(43), obtainedAt: new Date().toISOString(), expiresIn: 3600 });
 export async function setup(t, handler = (_, res) => { res.writeHead(500); res.end(); }) {
   const directory = await mkdtemp(path.join(tmpdir(), 'cc-tests-'));

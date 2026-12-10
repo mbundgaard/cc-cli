@@ -9,6 +9,7 @@ import { registerCatalogue } from './catalogue-commands.js';
 import { registerWrites, writeDefinitions } from './write-commands.js';
 import { registerRecords } from './record-commands.js';
 import { CliError, Exit, localResult, reportError } from './output.js';
+import { organizationFromClientId } from './identity.js';
 const version = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 function network(command: Command): Command {
   return command.option('--quiet', 'Suppress HTTP status diagnostics (not failures)')
@@ -61,18 +62,18 @@ export function createProgram(store = new StateStore(), setExit: (code: number) 
     .option('--auth-url <url>', 'IDM HTTPS base URL from the CC API account details')
     .option('--api-url <url>', 'CC application HTTPS base URL from the account details (used for data queries)')
     .option('--username <user>', 'Simphony Configuration API account username; case is preserved')
-    .option('--client-id <id>', 'Opaque CC client ID, preserved exactly; no STS-format assumption')
-    .option('--org <shortname>', 'Explicit enterprise shortname; do not infer it from a CC client ID')
-    .addHelpText('after', '\nExample (replace placeholders):\n  cc auth config --auth-url https://idm.example.com --api-url https://configuration.example.com --username "<user>" --client-id "<client-id>" --org "<shortname>"\nNo URLs, accounts or organization values are guessed. Passwords are not configuration.\nSuccessful login saves/selects the company. Failed login preserves profiles/selection.\nTo replace a same-user login/configuration, select its exact key and explicitly log out first.\n')
+    .option('--client-id <id>', 'CC client ID, saved exactly as given; the enterprise short name is read from it')
+    .addHelpText('after', '\nExample (replace placeholders):\n  cc auth config --auth-url https://idm.example.com --api-url https://configuration.example.com --username "<user>" --client-id "<client-id>"\nThe enterprise short name is read from the client ID (Base64 of <short name>.<UUID>).\nNo URLs or accounts are guessed. Passwords are not configuration.\nSuccessful login saves/selects the company. Failed login preserves profiles/selection.\nTo replace a same-user login/configuration, select its exact key and explicitly log out first.\n')
     .action(async opts => {
       if (!Object.keys(opts).length) { const state = await store.load(); localResult('auth config', { configPath: store.file, config: state.auth }); return; }
       await store.mutateCompanies(async registry => {
         const current = registry.activeCompany ? activeState(registry) : undefined;
         const state: State = { schemaVersion: 1, product: 'cc', auth: { ...(registry.pending?.auth ?? current?.auth ?? {}) } };
-        for (const [option, field] of [['authUrl', 'authUrl'], ['apiUrl', 'apiUrl'], ['username', 'username'], ['clientId', 'clientId'], ['org', 'orgName']] as const) {
+        for (const [option, field] of [['authUrl', 'authUrl'], ['apiUrl', 'apiUrl'], ['username', 'username'], ['clientId', 'clientId']] as const) {
           if (opts[option] !== undefined) {
             const value = nonblank(opts[option], option);
             state.auth[field] = ['authUrl', 'apiUrl'].includes(option) ? baseUrl(value) : value;
+            if (option === 'clientId') state.auth.orgName = organizationFromClientId(value);
           }
         }
         if (JSON.stringify(state.auth) === JSON.stringify(current?.auth)) delete registry.pending;

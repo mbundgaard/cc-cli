@@ -42,7 +42,7 @@ see [design and implementation status](READ-ONLY-RECORD-HISTORY-DESIGN.md).
 | `cc auth status` | Local token presence/expiry, active key, pending/schedule status |
 | `cc auth show` | Local configuration and token summary, never token values |
 | `cc auth config` | Show current configuration without network |
-| `cc auth config --auth-url ... --api-url ... --username ... --client-id ... --org ...` | Stage explicit CC configuration |
+| `cc auth config --auth-url ... --api-url ... --username ... --client-id ...` | Stage explicit CC configuration; the enterprise short name is read from the client ID |
 | `cc auth login --password ...` | Authorized network login, or skip duplicate usable same-user login |
 | `cc auth refresh` | Explicit all-profile renewal, bypassing cooldown |
 | `cc auth logout` | Clear active-company tokens locally; no remote revocation |

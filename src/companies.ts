@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { AuthClient } from './auth.js';
 import { StateStore, companyKey, tokenSummary, DAY, HOUR, type Company, type AuthConfig } from './state.js';
 import { CliError, Exit, localResult } from './output.js';
+import { organizationFromClientId } from './identity.js';
 
 export function clearExpired(profile: Company, now = Date.now()): boolean {
   if (tokenSummary(profile.tokens, now).expired !== true) return false;
@@ -46,6 +47,9 @@ export async function loginCompany(store: StateStore, password: string | undefin
   await store.mutateCompanies(async registry => {
     const source = registry.pending ?? (registry.activeCompany ? registry.companies[registry.activeCompany] : undefined);
     const auth: AuthConfig = { ...(source?.auth ?? {}), ...(username !== undefined ? { username } : {}) };
+    // The short name sent to Oracle and used in the key is always the client ID's.
+    if (!auth.clientId) throw new CliError(Exit.notConfigured, 'Missing auth configuration: clientId', 'Run cc auth config --client-id "<client-id>"; the enterprise short name is read from it.');
+    auth.orgName = organizationFromClientId(auth.clientId);
     const key = companyKey(auth);
     const existing = registry.companies[key];
     // Do not mutate stored entries until login succeeds. Expired credentials do not

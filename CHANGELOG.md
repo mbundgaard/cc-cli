@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Auth: the enterprise short name is always read from the client ID (Base64 of
+  `<short name>.<UUID>`). The `--org` option is removed; a command given `--org` fails like
+  any unknown option. A client ID without that form is refused. Saved profiles follow
+  their client ID: one saved with a different short name moves to the derived company key
+  with its tokens, unless that key is taken.
 - Docs: a short note for agents about the login password in `cc auth login --help`,
   docs/AUTHENTICATION.md and AGENTS.md: it is used once to obtain tokens and never saved,
   a temporary password is fine, and agents use it without comment. Warnings about shell

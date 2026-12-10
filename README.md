@@ -51,14 +51,14 @@ permissions. BI/STS accounts or saved tokens are not reused automatically.
 
 ```sh
 node bin/cc.js auth status
-node bin/cc.js auth config --auth-url https://idm.example.com --api-url https://configuration.example.com --username "<user>" --client-id "<client-id>" --org "<shortname>"
+node bin/cc.js auth config --auth-url https://idm.example.com --api-url https://configuration.example.com --username "<user>" --client-id "<client-id>"
 node bin/cc.js auth login --password "<password>"
 node bin/cc.js company list
 node bin/cc.js auth refresh
 ```
 
-Replace placeholders only with authorized account details. Client IDs are opaque;
-enterprise shortname is explicit, never decoded from the ID. Passwords are used for
+Replace placeholders only with authorized account details. The enterprise short name is
+read from the client ID, which is kept exactly as given. Passwords are used for
 login only, never saved; tokens are then renewed without it, so a temporary password is
 fine (see [Authentication](docs/AUTHENTICATION.md#the-password)). Do not paste real
 credentials into examples, source, reports or screenshots.

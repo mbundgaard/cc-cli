@@ -54,7 +54,7 @@ export function buildReadRequest(id: ReadId, state: State, input: Record<string,
     if (body.limit !== undefined) integerControl(body.limit, 'limit', 1);
     if (definition.scopeMode === 'criteria') body.searchCriteria = scopedCriteria(options.hierUnitId!, body.searchCriteria as string | undefined);
   }
-  if (!state.auth.apiUrl || !state.auth.orgName) throw new CliError(Exit.notConfigured, 'Configure the CC API URL and enterprise shortname first');
+  if (!state.auth.apiUrl || !state.auth.orgName) throw new CliError(Exit.notConfigured, 'Configure the CC API URL and client ID first');
   return { method: 'POST', url: baseUrl(state.auth.apiUrl) + route,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body, scope: definition.scope,
     capture: {company: state.auth.authUrl ? companyKey(state.auth) : '', apiUrl: baseUrl(state.auth.apiUrl), task: id, apiVersion,

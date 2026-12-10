@@ -4,6 +4,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { CliError, Exit } from './output.js';
 import { validateUrl } from './transport.js';
+import { derivedOrganization } from './identity.js';
 
 export interface AuthConfig {
   authUrl?: string; apiUrl?: string; clientId?: string; orgName?: string; username?: string;
@@ -68,8 +69,15 @@ export function validateState(value: unknown): State {
   return value as unknown as State;
 }
 export function companyKey(auth: AuthConfig): string {
-  if (!auth.orgName?.trim() || !auth.authUrl) throw new CliError(Exit.notConfigured, 'Enterprise shortname and auth URL are required to identify a CC company');
+  if (!auth.orgName?.trim() || !auth.authUrl) throw new CliError(Exit.notConfigured, 'A client ID (the enterprise short name is read from it) and an auth URL are required to identify a CC company');
   return `${auth.orgName}@${new URL(baseUrl(auth.authUrl)).hostname.toLowerCase()}`;
+}
+// The short name follows the saved client ID; a stored short name that differs is
+// ignored. A profile without a readable client ID keeps what it has, and login refuses
+// it until auth config supplies a client ID (see loginCompany).
+function followClientId(auth: AuthConfig): void {
+  const derived = derivedOrganization(auth.clientId);
+  if (derived !== undefined) auth.orgName = derived;
 }
 function scheduleLegacy(profile: Company): void {
   if (profile.tokens && profile.refreshAfter === undefined) profile.refreshAfter = new Date(Date.parse(profile.tokens.obtainedAt) + DAY).toISOString();
@@ -78,6 +86,7 @@ export function validateCompanies(value: unknown): CompanyState {
   if (!object(value)) fail('Invalid CC company state');
   if (value.schemaVersion === 1) {
     const legacy = validateState(value), registry = emptyCompanies();
+    followClientId(legacy.auth);
     if (legacy.auth.orgName && legacy.auth.authUrl) {
       const key = companyKey(legacy.auth), profile: Company = { ...legacy };
       scheduleLegacy(profile); registry.companies[key] = profile; registry.activeCompany = key;
@@ -86,6 +95,8 @@ export function validateCompanies(value: unknown): CompanyState {
   }
   if (value.schemaVersion !== 2 || value.product !== 'cc' || !object(value.companies) || (value.activeCompany !== null && typeof value.activeCompany !== 'string')) fail('Invalid CC company registry; BI/STS or untagged state cannot be imported');
   if (Object.keys(value).some(key => !['schemaVersion', 'product', 'activeCompany', 'companies', 'pending'].includes(key))) fail('Unknown CC registry field');
+  const companies: Record<string, unknown> = {};
+  let active = value.activeCompany;
   for (const [key, item] of Object.entries(value.companies)) {
     if (!object(item)) fail('Invalid CC company profile');
     const { refreshAfter, ...snapshot } = item;
@@ -93,9 +104,25 @@ export function validateCompanies(value: unknown): CompanyState {
     if (companyKey(profile.auth) !== key) fail('Company key does not match its enterprise shortname/auth hostname');
     if (refreshAfter !== undefined && (typeof refreshAfter !== 'string' || !timestamp(refreshAfter))) fail('Invalid refreshAfter timestamp');
     scheduleLegacy(item as unknown as Company);
+    // A profile saved with a short name other than its client ID's moves to the key its
+    // client ID gives, with its tokens and schedule. Should that key be taken, it stays
+    // where it is; login then saves the new login under the derived key.
+    const derived = derivedOrganization(profile.auth.clientId);
+    if (derived !== undefined && derived !== profile.auth.orgName) {
+      const next = companyKey({ ...profile.auth, orgName: derived });
+      if (!Object.hasOwn(value.companies, next) && !Object.hasOwn(companies, next)) {
+        (item.auth as AuthConfig).orgName = derived;
+        companies[next] = item;
+        if (active === key) active = next;
+        continue;
+      }
+    }
+    if (Object.hasOwn(companies, key)) fail('Two saved CC profiles have the same company key');
+    companies[key] = item;
   }
-  if (value.activeCompany !== null && !Object.hasOwn(value.companies, value.activeCompany as string)) fail('Active company is absent from the registry');
-  if (value.pending !== undefined) validateState(value.pending);
+  value.companies = companies; value.activeCompany = active;
+  if (value.activeCompany !== null && !Object.hasOwn(companies, value.activeCompany as string)) fail('Active company is absent from the registry');
+  if (value.pending !== undefined) followClientId(validateState(value.pending).auth);
   return value as unknown as CompanyState;
 }
 export function activeState(registry: CompanyState): Company {

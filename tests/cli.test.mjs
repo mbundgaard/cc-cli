@@ -53,14 +53,23 @@ test('restore rejects foreign products even with force and never overwrites curr
   }
   assert.equal(s.calls.length, 0);
 });
-test('CC config stages opaque identifiers without decoding; rejects insecure URLs and never takes passwords as config', async t => {
+test('CC config reads the short name from the client ID and keeps the ID exactly; has no --org; rejects insecure URLs and passwords', async t => {
   const s = await setup(t);
-  const r = await s.run(['auth', 'config', '--org', 'NewEnterprise', '--client-id', clientId, '--username', 'Case_Sensitive']);
-  assert.equal(r.code, 0);
+  const id = Buffer.from('NewEnterprise.11111111-2222-4333-8444-555555555555').toString('base64');
+  const r = await s.run(['auth', 'config', '--client-id', id, '--username', 'Case_Sensitive']);
+  assert.equal(r.code, 0, r.stderr);
   const p = (await s.store.loadCompanies()).pending;
-  assert.equal(p.product, 'cc'); assert.equal(p.auth.clientId, clientId); assert.equal(p.auth.orgName, 'NewEnterprise'); assert.equal(p.auth.username, 'Case_Sensitive');
+  assert.equal(p.product, 'cc'); assert.equal(p.auth.clientId, id); assert.equal(p.auth.orgName, 'NewEnterprise'); assert.equal(p.auth.username, 'Case_Sensitive');
   const before = await readFile(s.store.file, 'utf8');
-  for (const args of [['--auth-url', 'http://example.invalid'], ['--api-url', 'https://user:secret@example.invalid'], ['--auth-url', 'https://idm.example.invalid?x=1'], ['--org', ''], ['--password', 'synthetic']]) {
+  for (const args of [['auth', 'config', '--org', 'Other'], ['auth', 'login', '--org', 'Other', '--password', 'synthetic']]) {
+    assert.equal((await s.run(args)).code, 6); assert.equal(await readFile(s.store.file, 'utf8'), before); // Unknown option, like any other.
+  }
+  assert.doesNotMatch((await s.run(['auth', 'config', '--help'])).stdout, /--org/);
+  for (const bad of ['opaque==', Buffer.from('NoUuid').toString('base64'), Buffer.from('Two Words.11111111-2222-4333-8444-555555555555').toString('base64'), 'not base64!']) {
+    const refused = await s.run(['auth', 'config', '--client-id', bad]);
+    assert.equal(refused.code, 6); assert.match(refused.stderr, /Client ID must be the Base64 encoding of <enterprise short name>\.<UUID>/);
+  }
+  for (const args of [['--auth-url', 'http://example.invalid'], ['--api-url', 'https://user:secret@example.invalid'], ['--auth-url', 'https://idm.example.invalid?x=1'], ['--client-id', ''], ['--password', 'synthetic']]) {
     const bad = await s.run(['auth', 'config', ...args]); assert.equal(bad.code, 6, bad.stderr);
     assert.equal(await readFile(s.store.file, 'utf8'), before);
   }

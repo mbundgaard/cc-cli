@@ -33,16 +33,16 @@ configuration-exchange lifecycle; do not add per-topic policy exceptions or opti
   Authorized login/version/hierarchy/KDS/order-device reads succeeded. Live updates, refresh
   and other record reads remain unverified. Permissions are endpoint-specific. Hardcode calls, not fields.
 - Mirror BI's tested PKCE/cookies/ID-token lifecycle, not STS access tokens.
-- User preference: agents infer enterprise from a client ID when a recognizable encoded
-  enterprise prefix exists, then supply --org explicitly. Preserve the client ID unchanged.
-  If opaque, ask instead of guessing; the CLI itself still accepts opaque IDs and explicit org.
+- The enterprise short name always comes from the client ID (Base64 of <short name>.<UUID>);
+  there is no --org option. A client ID without that form is refused. Saved profiles follow
+  their client ID. The client ID itself is saved and sent unchanged.
 - Requires a Simphony Configuration API account; never assume BI/STS permissions apply.
 - Fixed per-user CcCli/CcCli.json. Require product cc in registry AND profiles. Reject BI,
   STS and untagged restore files. Never relabel foreign credentials to bypass isolation.
 - Login password: use the one the user gives, for the login only; never save/echo it. Do not
   comment on how it was shared, advise changing it or explain password policy: tokens are
   renewed without it, so a temporary password is fine (docs/AUTHENTICATION.md).
-- Client ID preserved, org explicit, username case and cookie values preserved. No retries, redirects or TLS bypass.
+- Client ID preserved, username case and cookie values preserved. No retries, redirects or TLS bypass.
 - Same-key/same-user usable or unknown-expiry token skips duplicate login. Config is staged;
   only successful login commits/selects. Failed login preserves saved profiles.
 - Exact company keys enterpriseShortname@lowercaseAuthHostname. Select explicitly. Confirm

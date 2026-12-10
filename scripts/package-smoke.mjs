@@ -116,7 +116,7 @@ try {
       const store=new StateStore(${JSON.stringify(path.join(temp, 'auth-state'))});
       const url='http://127.0.0.1:'+server.address().port;
       const invoke=args=>main(['node','cc',...args],store);
-      assert.equal(await invoke(['auth','config','--auth-url',url,'--api-url',url,'--client-id','opaque==','--org','Synthetic','--username','Synthetic_User']),0);
+      assert.equal(await invoke(['auth','config','--auth-url',url,'--api-url',url,'--client-id','U3ludGhldGljLjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMw==','--username','Synthetic_User']),0);
       assert.equal(calls,0);
       assert.equal(await invoke(['auth','login','--password','synthetic-password','--quiet']),0);assert.equal(calls,3);
       assert.equal(await invoke(['auth','login']),0);assert.equal(calls,3);

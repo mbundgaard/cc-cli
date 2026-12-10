@@ -9,9 +9,13 @@ import { executeTestRead } from './test-read.mjs';
 import { AuthClient } from '../dist/auth.js';
 import { spawn } from 'node:child_process';
 import { setup, tokens, form } from './helpers.mjs';
+const emptyRegistry = () => ({ schemaVersion: 2, product: 'cc', activeCompany: null, companies: {} });
 const command = ['test-read', '--loc-ref', 'synthetic'];
+// Synthetic client IDs in Oracle's form: Base64 of <short name>.<UUID>.
+const client = code => Buffer.from(code + '.00000000-0000-4000-8000-0000000000aa').toString('base64');
+const shortName = id => Buffer.from(id, 'base64').toString().split('.')[0];
 function profile(code, url, extra = {}) {
-  return { schemaVersion: 1, product: 'cc', auth: { orgName: code, clientId: code + '-opaque-client==', authUrl: url, apiUrl: url, username: code + '_USER' },
+  return { schemaVersion: 1, product: 'cc', auth: { orgName: code, clientId: client(code), authUrl: url, apiUrl: url, username: code + '_USER' },
     tokens: { ...tokens(), idToken: code + '-id', refreshToken: code + '-refresh', obtainedAt: new Date(Date.now() - 2 * DAY).toISOString(), expiresIn: 14 * DAY / 1000 },
     refreshAfter: new Date(Date.now() - HOUR).toISOString(), ...extra };
 }
@@ -21,7 +25,7 @@ async function save(s, profiles, selected = 0) {
   return keys;
 }
 function renewal(res, name) { res.end(JSON.stringify({ id_token: name + '-new-id', refresh_token: name + '-new-refresh', access_token: 'never-for-cc', expires_in: '1209600' })); }
-test('keys use explicit shortname and lowercase hostname, never decode client IDs; foreign/invalid registries fail closed', () => {
+test('keys use the short name and lowercase hostname; foreign/invalid registries fail closed', () => {
   const p = profile('Enterprise', 'https://IDM.example.invalid:9443/path');
   assert.equal(companyKey(p.auth), 'Enterprise@idm.example.invalid');
   const key = companyKey(p.auth);
@@ -60,7 +64,7 @@ test('exact selection/deletion distinguishes environments; deleting active never
 });
 test('config leaves existing tokens/selection intact; duplicates skip login without needing a password', async t => {
   const s = await setup(t), a = profile('A', s.url), b = profile('B', s.url), [ka, kb] = await save(s, [a, b]);
-  assert.equal((await s.run(['auth', 'config', '--org', 'B', '--username', 'B_USER', '--client-id', b.auth.clientId])).code, 0);
+  assert.equal((await s.run(['auth', 'config', '--username', 'B_USER', '--client-id', b.auth.clientId])).code, 0);
   let registry = await s.store.loadCompanies(); assert.equal(registry.activeCompany, ka); assert.deepEqual(registry.companies[ka], a);
   const duplicate = await s.run(['auth', 'login']); assert.equal(duplicate.code, 0); assert.equal(JSON.parse(duplicate.stdout).data.alreadyStored, true);
   assert.equal((await s.store.loadCompanies()).activeCompany, ka); assert.equal(s.calls.length, 0);
@@ -92,7 +96,7 @@ for (const failure of [false, true]) test(`preflight renews inactive profiles an
   const renewed = [];
   const s = await setup(t, async (req, res) => {
     if (req.url.endsWith('/token')) {
-      const body = await form(req), name = body.get('client_id').slice(0, 1); renewed.push(name);
+      const body = await form(req), name = shortName(body.get('client_id')); renewed.push(name);
       assert.equal(body.get('refresh_token'), name + '-refresh'); assert.equal(req.headers.authorization, undefined);
       if (failure && name === 'A') { res.writeHead(503); res.end('offline'); } else renewal(res, name);
     } else { assert.equal(req.headers.authorization, failure ? 'Bearer A-id' : 'Bearer A-new-id'); res.end('EXACT\r\n'); }
@@ -230,4 +234,33 @@ test('stdin is consumed once before due renewal and exact request numbers reach 
     child.on('error', reject); child.on('close', code => resolve({ code, stdout, stderr })); child.stdin.end(raw);
   });
   assert.equal(result.code, 0, result.stderr); assert.equal(result.stdout, 'ONCE'); assert.equal(s.calls.length, 2);
+});
+
+test('a saved profile follows its client ID: a differing short name moves it, with its tokens, to the derived key', async t => {
+  const s = await setup(t), url = s.url, stale = profile('A', url), other = profile('B', url);
+  stale.auth.orgName = 'Old'; // Saved before the short name came from the client ID.
+  const registry = { schemaVersion: 2, product: 'cc', activeCompany: 'Old@127.0.0.1', companies: { 'Old@127.0.0.1': stale, [companyKey(other.auth)]: other } };
+  await fs.writeFile(s.store.file, JSON.stringify(registry));
+  const loaded = await s.store.loadCompanies();
+  assert.deepEqual(Object.keys(loaded.companies), ['A@127.0.0.1', 'B@127.0.0.1']); assert.equal(loaded.activeCompany, 'A@127.0.0.1');
+  assert.equal(loaded.companies['A@127.0.0.1'].auth.orgName, 'A'); assert.deepEqual(loaded.companies['A@127.0.0.1'].tokens, stale.tokens);
+  assert.equal(loaded.companies['A@127.0.0.1'].refreshAfter, stale.refreshAfter);
+  assert.equal(JSON.parse(await fs.readFile(s.store.file, 'utf8')).activeCompany, 'Old@127.0.0.1'); // Written on the next change only.
+  assert.equal((await s.run(['company', 'select', 'A@127.0.0.1'])).code, 0);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(s.store.file, 'utf8')).companies), ['A@127.0.0.1', 'B@127.0.0.1']);
+  // When the derived key is taken, the profile stays as saved; nothing is lost or merged.
+  const twin = profile('A', url); twin.auth.orgName = 'Twin';
+  const both = validateCompanies({ schemaVersion: 2, product: 'cc', activeCompany: 'Twin@127.0.0.1', companies: { 'Twin@127.0.0.1': twin, 'A@127.0.0.1': profile('A', url) } });
+  assert.deepEqual(Object.keys(both.companies), ['Twin@127.0.0.1', 'A@127.0.0.1']); assert.equal(both.activeCompany, 'Twin@127.0.0.1');
+  // A pending configuration follows its client ID too.
+  const pending = validateCompanies({ ...emptyRegistry(), pending: { schemaVersion: 1, product: 'cc', auth: { clientId: client('P'), orgName: 'Other' } } });
+  assert.equal(pending.pending.auth.orgName, 'P');
+});
+test('a saved profile whose client ID does not carry a short name stays listed but cannot log in', async t => {
+  const s = await setup(t), p = profile('A', s.url); p.auth.clientId = 'A-opaque-client==';
+  await save(s, [p]);
+  assert.equal(JSON.parse((await s.run(['company', 'list'])).stdout).data.companies[0].key, 'A@127.0.0.1');
+  const login = await s.run(['auth', 'login', '--password', 'synthetic', '--username', 'OTHER_USER']);
+  assert.equal(login.code, 6); assert.match(login.stderr, /Client ID must be the Base64 encoding of <enterprise short name>\.<UUID>/);
+  assert.equal(s.calls.length, 0); assert.deepEqual((await s.store.loadCompanies()).companies['A@127.0.0.1'], p);
 });
