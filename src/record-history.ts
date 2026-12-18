@@ -2,7 +2,7 @@ import { lstat, open, readFile, readdir, rename, unlink } from 'node:fs/promises
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { privateSubdirectory } from './private-files.js';
-import { canonical, digest, withFileLock } from './write-scope.js';
+import { canonical, digest, withFileLock } from './write-state.js';
 import { parseJson, isRawJson } from './json.js';
 import { readOperations } from './configuration-policy.js';
 import { validateUrl } from './transport.js';

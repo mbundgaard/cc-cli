@@ -1,9 +1,10 @@
+import {AccessStore} from '../dist/access-policy.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {auditReference} from '../dist/guarded-write.js';
 import {executeKdsWrite} from '../dist/kds-display-writes.js';
-import {WriteScopeStore} from '../dist/write-scope.js';
+import {WriteStateStore} from '../dist/write-state.js';
 import {setup,tokens} from './helpers.mjs';
 
 test('audit identity has one exact product format; preserves saved username case without task/location suffixes',()=>{
@@ -25,8 +26,8 @@ test('overlong saved account blocks even preparation before due renewal or data 
   const s=await setup(t);
   await s.store.mutate(async state=>{state.auth.username='x'.repeat(33);state.tokens=tokens();});
   await s.store.mutateCompanies(async registry=>{registry.companies[registry.activeCompany].refreshAfter='2000-01-01T00:00:00Z';});
-  const scope=new WriteScopeStore(s.directory),company=(await s.store.loadCompanies()).activeCompany;
-  await scope.configure(s.store,901,70,[],company,901,false);
+  const scope=new WriteStateStore(s.directory),company=(await s.store.loadCompanies()).activeCompany;
+  await new AccessStore(s.directory).configure(s.store,1,70,company);
   const before=await readFile(s.store.file,'utf8');
   await assert.rejects(executeKdsWrite('update',s.store,{hierUnitId:70,objectNum:4,json:JSON.stringify({hierUnitId:70,objectNum:4,name:{'1':'Synthetic'}}),prepare:true,quiet:true}),/50-character/);
   assert.equal(s.calls.length,0);assert.equal(await readFile(s.store.file,'utf8'),before);

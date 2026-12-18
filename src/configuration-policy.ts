@@ -4,6 +4,10 @@ import { readDefinitions, type ReadId } from './read-definitions.js';
 import { recordDefinitions, type RecordDefinition } from './record-definitions.js';
 import { requestInto, validateUrl, type HttpRequest } from './transport.js';
 import { CliError, Exit } from './output.js';
+import { AccessStore, requireAccess, type AccessPolicy } from './access-policy.js';
+import { StateStore, activeState } from './state.js';
+import { writeIdentity, digest, positiveId } from './write-state.js';
+import { parseJson } from './json.js';
 
 export type ConfigurationEffect = 'read' | 'create' | 'update' | 'delete';
 interface Operation { readonly id: string; readonly method: string; readonly path: string; readonly effect: ConfigurationEffect }
@@ -44,17 +48,30 @@ export function requireConfigurationOperation(input: Pick<HttpRequest, 'url' | '
 }
 const permitBrand: unique symbol = Symbol('configuration-write-permit');
 export interface ConfigurationWritePermit { readonly [permitBrand]: true }
-const permits = new WeakMap<ConfigurationWritePermit, {fingerprint: string; expiresAt: number}>();
+interface WriteContext { store: StateStore; policy: AccessPolicy; hierUnitId: number; objectNum: number }
+const permits = new WeakMap<ConfigurationWritePermit, {fingerprint: string; expiresAt: number; context: WriteContext}>();
+async function checkAccess(input: HttpRequest, context: WriteContext): Promise<void> {
+  if (!context?.store || !context.policy) return denied();
+  const identity = writeIdentity(activeState(await context.store.loadCompanies()));
+  const policy = await new AccessStore(context.store.directory).load(identity);
+  if (digest(policy) !== digest(context.policy) || !input.url.startsWith(`${identity.apiUrl}/`)) return denied();
+  let body: Record<string, unknown>;
+  try { body = parseJson(input.body ?? '') as Record<string, unknown>; } catch { return denied(); }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || body.hierUnitId !== context.hierUnitId || body.objectNum !== context.objectNum) return denied();
+  positiveId(body.objectNum, 'Mutation object number');
+  requireAccess(policy, body.hierUnitId);
+}
 function fingerprint(input: HttpRequest): string {
   return createHash('sha256').update(JSON.stringify({url: input.url, method: input.method,
     headers: Object.entries(input.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)), body: input.body ?? null})).digest('hex');
 }
 // Internal trusted issuer: only guarded-write may call this, AFTER durable approval
 // consumption and account/scope/target/payload checks. Not a CLI unlock or credential.
-export function issueConfigurationWritePermit(input: HttpRequest, effect: Exclude<ConfigurationEffect, 'read'>): ConfigurationWritePermit {
+export async function issueConfigurationWritePermit(input: HttpRequest, effect: Exclude<ConfigurationEffect, 'read'>, context: WriteContext): Promise<ConfigurationWritePermit> {
   requireConfigurationOperation(input, effect);
+  await checkAccess(input, context);
   const permit: ConfigurationWritePermit = Object.freeze({[permitBrand]: true as const});
-  permits.set(permit, {fingerprint: fingerprint(input), expiresAt: Date.now() + 30_000});
+  permits.set(permit, {fingerprint: fingerprint(input), expiresAt: Date.now() + 30_000, context: {...context, policy: {...context.policy}}});
   return permit;
 }
 export async function configurationRequestInto(input: HttpRequest, sink: Writable, permit?: ConfigurationWritePermit) {
@@ -62,6 +79,7 @@ export async function configurationRequestInto(input: HttpRequest, sink: Writabl
     const authorization = permits.get(permit);
     permits.delete(permit); // Consume before dispatch, including failed/mismatched attempts.
     if (!authorization || authorization.expiresAt <= Date.now() || authorization.fingerprint !== fingerprint(input)) return denied();
+    await checkAccess(input, authorization.context);
   } else requireConfigurationOperation(input, 'read');
   return requestInto(input, sink);
 }

@@ -20,9 +20,11 @@ No TLS bypass, automatic auth/data retries or redirects. Complete recovery copie
 contain newly rotated tokens; repair persistence before attempting authentication again.
 
 Configuration writes can affect operational POS settings. [Order-device updates](docs/ORDER-DEVICE-UPDATES.md)
-require an explicit account/environment/location/RVC boundary, ownership and existence checks,
-a reviewed one-use approval and risk acknowledgement. Ordinary account changes are locked
-out during checks/write. No automatic snapshots, readback, merge, rollback or retries.
+require company/account/environment-pinned access (default level 0 read-only; level 1 exact
+hierarchy only; level 2 removes only hierarchy restriction), hierarchy type/existence checks,
+a reviewed one-use approval and risk acknowledgement. Central dispatch rechecks current
+access and target consistency. Legacy scopes grant nothing; malformed settings fail closed. Ordinary account changes are locked
+out during checks/write. Pre-change captures are mandatory evidence; no automatic restore, readback, merge, rollback or retries.
 Approvals are consumed before sending; uncertain outcomes require independent reconciliation.
 Omitted fields may clear values; preflight is not atomic with POST. Unverified fields are
 opt-in and cannot be proven harmless. CLI guards do not replace Oracle permission controls

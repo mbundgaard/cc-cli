@@ -10,7 +10,7 @@ import {prepareQuery} from '../dist/requests.js';
 import {exchangeConfiguration} from '../dist/configuration-exchange.js';
 import {readOperations, mutationOperations, readOperationById} from '../dist/configuration-policy.js';
 import {guardedDefinition} from '../dist/guarded-write.js';
-import {WriteScopeStore, SHARED_WRITE_LOCK} from '../dist/write-scope.js';
+import {WriteStateStore, SHARED_WRITE_LOCK} from '../dist/write-state.js';
 import {setup, tokens} from './helpers.mjs';
 
 const capture = url => ({company:'test-enterprise@127.0.0.1',apiUrl:url,task:'order-devices',apiVersion:'v2',scopeKind:'rvc',scopeId:'7',detail:'detailed',purpose:'read'});
@@ -65,6 +65,6 @@ test('shared response persistence refuses linked roots before writing customer b
 test('all approval namespaces retain the same legacy lock, with no accidental split-lock migration',async t=>{
   const s=await setup(t);
   const names=[...new Set(mutationOperations.map(o=>o.namespace))];
-  assert.equal(new Set(names.map(name=>new WriteScopeStore(s.directory,name).lock)).size,1);
+  assert.equal(new Set(names.map(name=>new WriteStateStore(s.directory,name).lock)).size,1);
   assert.equal(SHARED_WRITE_LOCK,'order-device-write.lock');
 });

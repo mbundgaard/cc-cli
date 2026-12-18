@@ -10,7 +10,7 @@ Areas, resources and supported tasks/actions are fixed, reviewed capabilities. G
 
 - Added `src/configuration-policy.ts`: immutable reviewed method/route/effect catalogue, read-only configuration dispatch and short-lived, request-bound, single-use internal mutation permits.
 - Read queries validate policy before auth renewal and again after rebuilding the request. Response delivery and ownership proofs use the same policy dispatcher.
-- Existing guarded writes issue a permit only after their existing account/scope/target/payload checks and durable approval consumption. The internal issuer is trusted code, not an independent approval validator; source-boundary regression tests restrict its use to that lifecycle.
+- Guarded writes issue a permit only after account/access-policy/target/payload checks and durable approval consumption. The internal issuer is trusted code, not an independent approval validator; source-boundary regression tests restrict its use to that lifecycle.
 - Generic low-level transport remains shared with authentication; this is a configuration boundary, not an OS sandbox or defense against modified code.
 - Added `record-history.ts`, `record-commands.ts` and shared private-directory protection. One record file retains lossless observed snapshots, with lock/atomic replacement, integrity validation and a 64 MiB fail-closed limit. Local list/show/history/diff commands work without credentials; larger inspection output is exported privately.
 - Every current public read now uses file-first capture/history through `captures.ts`. `record-definitions.ts` describes every task's reviewed identity/structure, never capture enablement. Unsupported shapes, missing/ambiguous identity and indexing failures retain raw evidence but fail the capture; there is no successful raw-only fallback.
@@ -30,7 +30,16 @@ submitted values, acknowledged writes and observed saved values.
 
 ## Agreed requirements
 
-- Configuration access is read-only by default. No persistent global write unlock.
+- Configuration access is level 0 (read-only) by default. Per-company account/environment-pinned
+  `access.json` supports level 1 (exactly one hierarchy ID, no descendants) and level 2
+  (removes only hierarchy restriction). Neither write level bypasses any remaining safeguard.
+  Missing policy defaults to 0; malformed settings fail closed. Legacy write scopes grant nothing.
+  `cc access show` and `cc access set --level <0|1|2> [--hier-unit-id <id>] --confirm-company <key>`
+  replace old write-scope commands. Every settings change gets a new revision and invalidates
+  prepared approvals. Account/environment changes do not inherit grants.
+- Central policy checks mutation target extraction/consistency and current policy at permit
+  issuance and again immediately before dispatch. Only guarded-write issues permits after
+  durable approval consumption. Definitions contain endpoint metadata/validators, not access rules.
 - Explicit, single-record, single-operation write approval; no bulk operations.
 - Before every update or deletion, read and successfully save the exact existing record. If either step fails, block the write.
 - Saved previous values are useful evidence for investigation and manual correction. There is no backup, restore, rollback, automatic compensation or replay feature.
@@ -104,12 +113,12 @@ If saving fails, return failure with an accurate capture state, not an inline fa
 
 ## Mandatory pre-change capture
 
-Retain explicit prepare/execute, pinned write boundaries, short-lived one-use approvals and existing audit-header requirements.
+Retain explicit prepare/execute, company-pinned access policies, short-lived one-use approvals and existing audit-header requirements. Location/RVC ownership authorization is removed, not layered beneath the access levels. The original shared write and registry locks remain unchanged.
 
 ### Prepare update/delete
 
 - Validate exactly one target and operation.
-- Read exact ownership and target through reviewed operations. The target must be unambiguous and appropriate for the configured scope, not a silently resolved inherited record.
+- Read exact hierarchy type/existence and target through reviewed operations. The target must be unambiguous, not a silently resolved inherited record. Parent ownership and location object-number checks are not authorization restrictions.
 - Request the reviewed detailed representation needed for that operation; a prior cached/projection-only record is insufficient.
 - Persist the target observation and raw source evidence successfully before issuing approval.
 - Save the exact proposed request separately and identify the observation/capture in the approval binding.

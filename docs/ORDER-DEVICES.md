@@ -30,7 +30,7 @@ No printer, display, backup device or distribution group is fetched automaticall
 Both reviewed versions accept JSON and the common controls; v1 uses languages, v2 langIds.
 There is no v1 fallback, polling, retry, local sorting/filtering, configuration comparison or
 write operation inside this list task. [Guarded single-record updates](ORDER-DEVICE-UPDATES.md)
-are a separate explicit command with a configured boundary and one-use approval.
+are a separate explicit command with a company-pinned access policy and one-use approval.
 Read responses use shared exact/private-file delivery and structural metadata learning.
 Synthetic tests do not establish live update permissions or semantics.
 

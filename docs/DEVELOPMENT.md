@@ -16,15 +16,18 @@ without runtime dependencies on sibling repositories. No changes to BI or STS.
 - src/read-commands.ts: generic registration, shared read controls, explicit v1/v2 and dry-run.
 - src/read-filters.ts: structurally validated scope composition, no record-field allowlist.
   Scope helpers are request construction, not client-side filtering or investigation logic.
-- src/write-scope.ts: explicit account/location/RVC boundary, one-use approvals and locks.
+- src/access-policy.ts: strict per-company account/environment levels 0/1/2; default read-only,
+  exact hierarchy at level 1, no hierarchy restriction at level 2. No legacy scope migration.
+- src/write-state.ts: one-use approvals, shared original locks and identity/hash helpers.
 - src/guarded-write.ts: shared review-bound, account-pinned, locked single-record lifecycle;
-  bounded ownership/existence proofs, one-use approval consumption, unchanged response delivery.
+  bounded hierarchy type/existence proofs, one-use approval consumption, unchanged response delivery.
 - src/order-device-update.ts: reviewed RVC-scoped v2 update definition/field validation.
 - src/kds-display-writes.ts: reviewed location-scoped v2 create/update/delete definitions,
   target identity rules and nested child-array validation. No source-copy workflow.
-- src/write-commands.ts: offline boundary configuration and explicit prepare/execute commands.
+- src/write-commands.ts: offline access-level configuration and explicit prepare/execute commands.
 - src/configuration-policy.ts: immutable reviewed route/method/effect catalogue and generic
-  read-only dispatcher; guarded-write alone issues exact-request-bound single-use mutation
+  read-only-by-default dispatcher; central target extraction/consistency and current access recheck.
+  Guarded-write alone issues exact-request-bound single-use mutation
   permits after durable approval consumption. All configuration delivery/proofs use this seam.
 - src/transport.ts: HTTPS/TLS, bounded requests, no redirects/retries; loopback for tests.
 - src/requests.ts: internal one-input-read/pinned-company execution seam, no API paths.
@@ -77,7 +80,8 @@ names/parameters reads are implemented and synthetic-tested.
 Authorized scoped hierarchy, KDS and order-device reads have been exercised live. No broad
 endpoint generation, comparison orchestration or implicit schema fetches.
 Single-record v2 order-device updates are implemented with offline review by default,
-explicit read-only preparation and one-use approved execution inside a local boundary.
+explicit read-only preparation and one-use approved execution under the selected company's access policy. Policy changes invalidate prepared approvals;
+level 2 removes only hierarchy restriction, never validation, capture, approvals, audit or journaling.
 [KDS display CRUD](KDS-CRUD.md) shares this lifecycle with presence/absence checks and
 additional destructive confirmation. See [update safety](ORDER-DEVICE-UPDATES.md).
 Pre-change capture is mandatory; no automatic restore/readback/merge/retry.

@@ -8,7 +8,7 @@ prevent accidental CLI misuse; they do not grant Oracle permissions or make chan
 | Capability | Status |
 |---|---|
 | Fixed reviewed commands/routes; shared read-only-by-default dispatch | Implemented, synthetic-tested |
-| Explicit single-record boundary, preparation and one-use write approval | Implemented, synthetic-tested |
+| Company-pinned levels 0 (default read-only), 1 (exact hierarchy), 2 (full-write); preparation and one-use approval | Implemented, synthetic-tested |
 | File-first responses for every public configuration-read task | Implemented, mandatory |
 | One file per logical record, with observed history inside | Implemented for every supported read task |
 | Saved and verified previous values before supported updates/deletes | Implemented, mandatory at prepare and execute |
@@ -37,8 +37,20 @@ write classification: Oracle uses it for reads too.
 Read-only still allows authorized authentication/renewal and local capture files. Tokens,
 passwords, cookies and auth response bodies never enter record-history storage.
 
-There is no persistent global write unlock. Supported writes require one explicit record,
-operation, configured boundary, preparation and short-lived one-use approval. Delete needs
+`cc access show` reports the selected company's account/environment-pinned policy. Missing
+settings default to level **0** (read-only). `cc access set --level 1 --hier-unit-id <id>
+--confirm-company <key>` allows supported writes to exactly that ID, never descendants.
+Level **2** removes only the hierarchy restriction; level **0** disables writes. Omit
+`--hier-unit-id` for levels 0/2. Settings are private local state, not Oracle permission.
+The old location/RVC write-scope commands and authorization are replaced; legacy state grants
+nothing. Malformed access settings fail closed, and company selection never transfers grants.
+Changes to level/hierarchy invalidate prepared approvals, including change-away-and-back.
+
+Every write still requires one explicit record, reviewed operation, payload/target validation,
+mandatory capture, preparation and short-lived one-use approval. The central dispatcher extracts
+and checks the exact target and rereads current access policy before dispatch. Level 2 bypasses
+none of these safeguards. Endpoint hierarchy type/existence checks remain, but parent location
+ownership is no longer an authorization boundary. Delete needs
 its own target confirmation. An update approval cannot authorize another record or deletion.
 A single top-level record can contain child settings; this does not guarantee its effects
 are limited to one physical database row.

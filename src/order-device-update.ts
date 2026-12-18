@@ -1,6 +1,5 @@
 import { StateStore } from './state.js';
 import { CliError, Exit } from './output.js';
-import { type WriteScope } from './write-scope.js';
 import { executeGuardedWrite, guardedDefinition, validateWriteControls, writeRisks, object, pointer, type GuardedWriteOptions } from './guarded-write.js';
 import { mutationOperationById } from './configuration-policy.js';
 
@@ -16,9 +15,8 @@ const kdsIntegers = new Set(['course1FirstAlertTimeInSecs', 'course1SecondAlertT
   'othCourseSecondAlertTimeInSecs', 'primaryRunnerChitPrinterObjNum', 'backupRunnerChitPrinterObjNum', 'sendToPanelNum',
   'domType', 'addSortRule', 'modifySortRule', 'voidSortRule', 'addHighlightScheme', 'modifyHighlightScheme', 'voidHighlightScheme',
   'beepOnNewOrder', 'newOrderNotificationTimeInSecs', 'beepOnPrioritize', 'beepOnVIP', 'beepOnRush']);
-export function validateUpdate(body: Record<string, unknown>, options: OrderDeviceUpdateOptions, scope: WriteScope): string[] {
+export function validateUpdate(body: Record<string, unknown>, options: OrderDeviceUpdateOptions): string[] {
   validateWriteControls(body, options);
-  if (!scope.enabled || !scope.rvcHierarchyUnitIds.includes(options.hierUnitId)) throw new CliError(Exit.usage, 'RVC is outside the enabled write boundary');
   if (options.confirmDelete !== undefined) throw new CliError(Exit.usage, 'Delete confirmation is not an update control');
   for (const [key, values] of [['deviceType', [1, 2]], ['menuItemPrinting', [1, 2, 3]], ['condimentSortType', [1, 2, 3]]] as const) {
     if (!(values as readonly unknown[]).includes(body[key])) throw new CliError(Exit.usage, `${key} is required and must match its documented integer values`);

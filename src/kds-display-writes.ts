@@ -1,6 +1,6 @@
 import { StateStore } from './state.js';
 import { CliError, Exit } from './output.js';
-import { positiveId, type WriteScope } from './write-scope.js';
+import { positiveId } from './write-state.js';
 import { mutationOperationById } from './configuration-policy.js';
 import { executeGuardedWrite, guardedDefinition, validateWriteControls, object, pointer, writeRisks, type GuardedWriteOptions, type GuardedWriteDefinition } from './guarded-write.js';
 
@@ -28,9 +28,8 @@ const arrays = {
   prodItems: {selector: 'prodItemNum', fields: ['prodItemNum', 'prodItemObjNum', 'persistence'], maximum: 100},
 } as const;
 const arrayDefinition = (key: string) => Object.hasOwn(arrays, key) ? arrays[key as keyof typeof arrays] : undefined;
-export function validateKdsWrite(action: KdsWriteAction, body: Record<string, unknown>, options: GuardedWriteOptions, scope: WriteScope): string[] {
+export function validateKdsWrite(action: KdsWriteAction, body: Record<string, unknown>, options: GuardedWriteOptions): string[] {
   validateWriteControls(body, options);
-  if (!scope.enabled || options.hierUnitId !== scope.locationHierarchyUnitId) throw new CliError(Exit.usage, 'KDS target is outside the enabled location write boundary');
   if (action === 'delete') {
     if (Object.keys(body).some(key => !['hierUnitId', 'objectNum'].includes(key))) throw new CliError(Exit.usage, 'Delete accepts only hierUnitId and objectNum, never filters or additional fields');
     if (options.execute && options.confirmDelete !== options.objectNum) throw new CliError(Exit.usage, '--execute delete requires --confirm-delete matching the object number');
@@ -106,7 +105,7 @@ export function validateKdsWrite(action: KdsWriteAction, body: Record<string, un
 export function kdsDefinition(action: KdsWriteAction): GuardedWriteDefinition {
   if (!Object.hasOwn(kdsWritePaths, action)) throw new CliError(Exit.usage, 'Unsupported KDS write action');
   return guardedDefinition(`kds-displays:${action}:v2`, `kds-displays ${action}`, kdsWriteRisks,
-    (body, options, scope) => validateKdsWrite(action, body, options, scope));
+    (body, options) => validateKdsWrite(action, body, options));
 }
 export function executeKdsWrite(action: KdsWriteAction, store: StateStore, options: GuardedWriteOptions, wait?: (signal: AbortSignal) => Promise<void>): Promise<number> {
   return executeGuardedWrite(kdsDefinition(action), store, options, wait);

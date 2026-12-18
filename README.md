@@ -14,8 +14,13 @@ Workstation reads require an explicit location hierarchy unit in the request bod
 Order-type names and parameters are separate hierarchy-scoped reads.
 Calls are hardcoded; record fields are extensible. Shared server-side filtering, sorting,
 projection and explicit paging are documented in [Read controls](docs/READS.md).
-[Single-record order-device updates](docs/ORDER-DEVICE-UPDATES.md) require a configured
-location/RVC boundary, read-only preparation, one-use approval and explicit risk acknowledgement.
+Access defaults to **level 0 (read-only)**. `cc access show` reports company-pinned policy;
+`cc access set --level <0|1|2> [--hier-unit-id <id>] --confirm-company <key>` changes it offline.
+Level 1 permits exactly one hierarchy ID, not descendants. Level 2 removes **only** the
+hierarchy restriction. Missing/legacy policy grants nothing; malformed settings fail closed.
+[Single-record order-device updates](docs/ORDER-DEVICE-UPDATES.md) still require target/payload
+validation, capture, read-only preparation, one-use approval and explicit risk acknowledgement.
+Policy changes invalidate prepared approvals; switching company never transfers a grant.
 [KDS display CRUD](docs/KDS-CRUD.md) adds guarded single-display create/update/delete
 alongside list reads. Names/IPs remain as authored; internal IDs never transfer between locations.
 Previous values are captured before supported updates/deletes. No automatic copy workflow,
@@ -99,7 +104,7 @@ credentials. Status shows local presence/expiry, not Oracle permission validatio
   Authentication responses never pass through data export handling.
 - Requests pin company identity and validate/read input before renewal.
 - No arbitrary endpoint command, automatic discovery, bulk writes, release or publication.
-- Writes stay offline by default; --prepare checks ownership/existence without writing.
+- Writes stay offline by default; --prepare checks hierarchy type/existence and target without writing.
   --execute consumes approval before one v2 order-device update or KDS create/update/delete.
   Deletes require an additional target confirmation. Pre-change capture is mandatory;
   no automatic restoration or post-write readback.

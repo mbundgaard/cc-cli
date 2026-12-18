@@ -31,7 +31,7 @@ try {
   assert.doesNotMatch(help.stdout, /--state-dir|--insecure|test-read|pos-dimensions/);
   for (const args of [['auth', 'config', '--help'], ['auth', 'login', '--help'], ['auth', 'refresh', '--help'], ['auth', 'restore', '--help'], ['company', '--help'], ['version', '--help'], ['server-version', '--help'], ['catalogue', '--help'], ['catalogue', 'import', '--help'], ['hierarchy', 'list', '--help'], ['hierarchy', 'nodes', 'list', '--help'], ['menu-item-masters', 'list', '--help']]) assert.equal(run(args).status, 0);
   for (const task of addedTasks) assert.equal(run([...task.command, '--help']).status, 0);
-  for (const command of [['write-scope','set'],['write-scope','show'],['write-scope','disable'],['order-devices','update'],['kds-displays','create'],['kds-displays','update'],['kds-displays','delete']]) assert.equal(run([...command,'--help']).status, 0);
+  for (const command of [['access','set'],['access','show'],['order-devices','update'],['kds-displays','create'],['kds-displays','update'],['kds-displays','delete']]) assert.equal(run([...command,'--help']).status, 0);
   const endpoints = run(['endpoints']); assert.equal(endpoints.status, 0); assert.deepEqual(JSON.parse(endpoints.stdout).data.dataEndpoints.map(item => item.id), ['server-version', 'hierarchy', 'hierarchy-nodes', 'menu-item-masters', ...addedTasks.map(task => task.id)]);
   for (const name of ['test-read', 'getHierarchy', 'pos-dimensions']) { const r = run([name]); assert.equal(r.status, 6); assert.equal(r.stdout, ''); }
   const module = name => pathToFileURL(path.join(temp, 'node_modules/@muneris/cc-cli/dist', name)).href;
@@ -138,7 +138,7 @@ try {
       assert.deepEqual(environment.current.observations['menu-item-masters:v2'].fields['/items/*/undocumentedField'],['boolean']);
       for (const task of addedTasks) assert.deepEqual(environment.current.observations[task.id+':v2'].fields['/items/*/undocumentedField'],['boolean']);
       writePhase=true;const readCalls=calls;
-      assert.equal(await invoke(['write-scope','set','--location-number','901','--location-hier-unit-id','70','--rvc-hier-unit-ids','71','--confirm-company',saved.activeCompany,'--confirm-location','901']),0);
+      assert.equal(await invoke(['access','set','--level','1','--hier-unit-id','71','--confirm-company',saved.activeCompany]),0);
       const updateArgs=['order-devices','update','--hier-unit-id','71','--object-num','3','--json',JSON.stringify(updateBody),'--quiet'];
       assert.equal(await invoke([...updateArgs,'--dry-run']),0);assert.equal(calls,readCalls);
       assert.equal(await invoke([...updateArgs,'--prepare']),0);assert.equal(calls,readCalls+3);assert.equal(updates,0);
@@ -155,7 +155,7 @@ try {
         assert.equal(calls,before+5);
       }
       assert.equal(updates,4);
-      assert.equal(await invoke(['write-scope','disable']),0);
+      assert.equal(await invoke(['access','set','--level','0','--confirm-company',saved.activeCompany]),0);
       assert.equal(await invoke(['auth','logout']),0);assert.equal((await store.load()).tokens,undefined);
     } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
   `], {encoding: 'utf8', timeout: 60000});

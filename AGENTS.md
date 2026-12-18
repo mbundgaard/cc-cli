@@ -17,11 +17,17 @@ configuration-exchange lifecycle; do not add per-topic policy exceptions or opti
 
 - Auth/company, version, hierarchy, menu-master, KDS-display, order-device, workstation and
   order-type names/parameters reads; guarded v2 order-device updates and KDS display CRUD.
-  Writes default offline; --prepare does ownership/existence checks and issues a one-use approval;
-  --execute requires matching payload/current record/boundary/audit and risk acknowledgement.
+  Writes default offline; --prepare does hierarchy type/existence checks and issues a one-use approval;
+  --execute requires matching payload/current record/access-policy revision/audit and risk acknowledgement.
   Every configuration write uses Muneris CC-CLI // <saved username> for its audit header;
   no override, location/task-specific tag or truncation. Enforce 50 printable ASCII chars.
-  Location/RVC boundaries are private user state, never customer IDs hardcoded into source.
+  Access defaults to level 0 read-only. `cc access set --level <0|1|2> [--hier-unit-id <id>]
+  --confirm-company <key>` pins private per-company account/environment settings. Level 1 permits
+  exactly one ID, not descendants; level 2 removes ONLY hierarchy restriction. Never add per-task
+  authorization. Central policy extracts/checks targets and rereads access before dispatch.
+  Missing/legacy scopes grant nothing; malformed settings fail closed. Policy changes invalidate
+  prepared approvals. Old write-scope commands and location/RVC ownership authorization are removed;
+  endpoint target type/existence checks and original shared locks remain. Never hardcode customer IDs.
   KDS create requires absence; update/delete require existence. Delete requires object-number
   confirmation. Documented nested KDS arrays are child settings, never display batches.
   Copying settings/comparing locations stays outside the CLI; no silent identity/alias/IP rewrites.

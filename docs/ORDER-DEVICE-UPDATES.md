@@ -8,24 +8,30 @@ Fresh pre-change evidence is saved and verified before updates.
 This is a CLI guard, not an Oracle permission boundary or protection against other clients.
 Use least-privilege Oracle permissions as an independent safeguard.
 
-## Configure an explicit local boundary
+## Configure company access
 
 Select the intended company first. All identifiers below are synthetic placeholders:
 
 ```sh
-cc write-scope set --location-number 901 --location-hier-unit-id 70 --rvc-hier-unit-ids 71,72 --confirm-company "Synthetic@idm.example.com" --confirm-location 901
-cc write-scope show
-cc write-scope disable
+cc access show
+cc access set --level 1 --hier-unit-id 71 --confirm-company "Synthetic@idm.example.com"
+# Return to read-only:
+cc access set --level 0 --confirm-company "Synthetic@idm.example.com"
 ```
 
-The boundary pins the selected company, API URL and auth configuration fingerprint,
-location number/hierarchy ID and an explicit RVC ID set. Configuration is offline, not
-server verification. Replacing it requires `--replace` and both confirmations; this
-invalidates old approvals. Disabled boundaries require deliberate replacement to re-enable.
-Never derive a write boundary from reference-site exports or automatically move it on
-company selection. Restore/select/reconfigure of another account cannot inherit permission.
-Keep `write-scope.json` private in the fixed CC state directory. It contains no tokens.
-Do not copy actual customer boundaries into source or tests.
+Level **0** is read-only and is the default when no matching policy exists. Level **1**
+allows supported writes to exactly one configured hierarchy ID, never descendants. Level
+**2** removes only the hierarchy restriction: use `cc access set --level 2 --confirm-company
+"Synthetic@idm.example.com"`. It does not bypass target/payload checks, capture, preparation,
+approval, audit references or journaling. `--hier-unit-id` is required only at level 1 and
+is rejected for levels 0/2.
+
+Private `access.json` pins policies to each company, API URL and auth configuration fingerprint.
+Changing settings invalidates prepared approvals, even if a previous level is later restored.
+Switching company never transfers a grant; a changed account/environment defaults to level 0.
+Malformed settings fail closed. Legacy `write-scope.json` is ignored, never migrated into grants;
+the old `write-scope` commands and location/RVC ownership authorization are removed. Access
+configuration is offline and does not grant Oracle permissions. Keep real settings out of source.
 
 ## Prepare, review, explicitly execute
 
@@ -47,13 +53,12 @@ cc order-devices update --hier-unit-id 71 --object-num 3 --file update.json --ex
 ```
 
 JSON/file/stdin is read once per invocation, before renewal. Dry-run stays offline and
-omits authorization. Prepare and execute each perform three mandatory scoped reads:
+omits authorization. Prepare and execute each perform two mandatory scoped reads:
 
-1. Verify the location hierarchy ID resolves to the configured location number/type.
-2. Verify every returned placement of the RVC ID/type is directly beneath that location.
-   Duplicate placements under the same location are permitted, not separate update targets.
-   Mixed or unrecognized parents fail closed; the command does not resolve their inheritance.
-3. Fetch exactly the target object at the RVC with detailed fields. Require one matching,
+1. Verify every returned placement of the explicit hierarchy ID exists and is type RVC.
+   Parent location/ownership is not an authorization restriction. Duplicate placements of
+   the same ID/type are permitted; no hierarchy traversal or inheritance resolution occurs.
+2. Fetch exactly the target object at that RVC with detailed fields. Require one matching,
    existing record; reject missing, foreign, inherited, ambiguous or incomplete results.
 
 The proof reads are bounded to 1 MiB each; no paging or alternate lookup is attempted.
@@ -67,13 +72,13 @@ It stores only approval metadata/hashes in `order-device-approval.json`: no befo
 values or request payload inside the approval file. Instead it binds a separate capture manifest,
 original target response, record-history observation and proposed payload. Missing/corrupt evidence
 or failure to save the fresh execution capture blocks dispatch. One pending approval is retained, expires after 15 minutes,
-and is replaced by the next preparation. Execution rechecks the boundary, ownership,
+and is replaced by the next preparation. Execution rechecks current access policy, hierarchy type,
 record content, target, payload and audit reference. Any difference requires preparation
 and review again. Auth token rotation alone does not invalidate the account binding.
 
 Execution consumes the approval durably **before** sending a single update. No retry uses
 it again, even after a crash, timeout, connection loss or output failure. The CC registry
-and write-operation locks prevent cooperating CLI account/boundary changes during checks
+and write-operation locks prevent cooperating CLI account/access-policy changes during checks
 and the write. Locks are not auto-removed when stale. A failed/uncertain write must be
 reconciled independently before deliberately preparing another; do not blindly retry.
 

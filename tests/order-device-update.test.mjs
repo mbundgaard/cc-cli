@@ -1,3 +1,4 @@
+import {AccessStore} from '../dist/access-policy.js';
 import {test} from 'node:test';
 import fs from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
@@ -6,7 +7,7 @@ import {readFile, writeFile, readdir, unlink} from 'node:fs/promises';
 import {RecordHistoryStore} from '../dist/record-history.js';
 import path from 'node:path';
 import {setup, tokens, responseText} from './helpers.mjs';
-import {WriteScopeStore} from '../dist/write-scope.js';
+import {WriteStateStore} from '../dist/write-state.js';
 import {executeOrderDeviceUpdate} from '../dist/order-device-update.js';
 
 const body = {hierUnitId: 71, objectNum: 3, deviceType: 1, menuItemPrinting: 1, condimentSortType: 1, name: {'1': 'New synthetic name'}, kdsSettings: {beepOnNewOrder: 0}};
@@ -36,8 +37,8 @@ async function fixture(t, behavior = {}) {
   });
   await s.store.mutate(async state => {state.tokens = tokens();});
   await s.store.mutateCompanies(async registry => {registry.companies[registry.activeCompany].refreshAfter = new Date(Date.now()+86400000).toISOString();});
-  const scopes = new WriteScopeStore(s.directory), company = (await s.store.loadCompanies()).activeCompany;
-  const scope = await scopes.configure(s.store, 901, 70, [71, 72], company, 901, false);
+  const scopes = new WriteStateStore(s.directory), company = (await s.store.loadCompanies()).activeCompany;
+  const scope = await new AccessStore(s.directory).configure(s.store, 1, 71, company);
   const invoke = extra => capture(() => executeOrderDeviceUpdate(s.store, options(extra), async () => {}));
   const prepare = async extra => JSON.parse((await invoke({prepare:true, ...extra})).stdout).data;
   return {...s, scopes, scope, requests, current, invoke, prepare};
@@ -69,15 +70,15 @@ for(const [name, extra] of [
 test('prepare verifies duplicate placements and links saved evidence without values in approval; execute sends one exact object', async t => {
   const s=await fixture(t), plan=await s.prepare();
   assert.equal(plan.updateSent,false); assert.equal(plan.ownershipVerified,true); assert.ok(plan.changes.some(item=>item.field==='name'));
-  assert.ok(plan.absentFromSubmittedPayload.includes('untouched')); assert.equal(s.requests.length,3);
+  assert.ok(plan.absentFromSubmittedPayload.includes('untouched')); assert.equal(s.requests.length,2);
   const approval=await readFile(s.scopes.approvalFile,'utf8'); assert.doesNotMatch(approval,/SYNTHETIC-RECORD-VALUE|Old synthetic name|New synthetic name|synthetic-id/);
   const result=await s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true});
-  assert.equal(result.value,0); assert.equal(await responseText(result),'{"hierUnitId":71,"objectNum":3}'); assert.equal(s.requests.length,7);
+  assert.equal(result.value,0); assert.equal(await responseText(result),'{"hierUnitId":71,"objectNum":3}'); assert.equal(s.requests.length,5);
   const update=s.requests.at(-1); assert.equal(update.url,'/config/sim/v2/devices/updateOrderDevices'); assert.deepEqual(update.body,body);
   assert.equal(update.headers['simphony-audittrailref'],'Muneris CC-CLI // Synthetic_User');
   assert.equal(s.requests.filter(r=>r.url.endsWith('updateOrderDevices')).length,1);
   assert.equal((await s.scopes.approval()).status,'consumed');
-  await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/consumed/); assert.equal(s.requests.length,7);
+  await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/consumed/); assert.equal(s.requests.length,5);
   assert.ok(!(await readdir(s.directory)).some(name=>/snapshot|backup|response-/.test(name)));
 });
 test('prepare and execute retain separate pre-change observations, proposal and consumed evidence links', async t => {
@@ -103,7 +104,7 @@ test('small mutation responses are retained with durable HTTP outcome and no cre
   assert.equal((await s.scopes.approval()).attemptPath,receipt.attemptPath);
   const folders=await readdir(path.join(s.directory,'responses'));
   const manifests=await Promise.all(folders.map(folder=>readFile(path.join(s.directory,'responses',folder,'manifest.json'),'utf8').then(JSON.parse).catch(()=>null)));
-  assert.equal(manifests.filter(m=>m?.context?.purpose==='ownership').length,4);
+  assert.equal(manifests.filter(m=>m?.context?.purpose==='ownership').length,2);
 });
 
 test('durable attempt preparation failure blocks mutation before approval consumption', async t => {
@@ -155,7 +156,7 @@ test('removed baseline evidence blocks execution before any new network request'
   const s=await fixture(t),plan=await s.prepare();
   await unlink(path.join(path.dirname(plan.beforeCapture.manifestPath),'response.body'));
   await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/evidence/);
-  assert.equal(s.requests.length,3);assert.equal((await s.scopes.approval()).status,'prepared');
+  assert.equal(s.requests.length,2);assert.equal((await s.scopes.approval()).status,'prepared');
 });
 
 test('failure saving the fresh execution observation blocks dispatch and approval consumption', async t => {
@@ -163,7 +164,7 @@ test('failure saving the fresh execution observation blocks dispatch and approva
   const manifest=JSON.parse(await readFile(plan.beforeCapture.manifestPath,'utf8'));
   await writeFile(manifest.entries[0].path+'.lock','');
   await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}));
-  assert.equal(s.requests.length,6);assert.ok(s.requests.every(r=>!r.url.endsWith('updateOrderDevices')));
+  assert.equal(s.requests.length,4);assert.ok(s.requests.every(r=>!r.url.endsWith('updateOrderDevices')));
   assert.equal((await s.scopes.approval()).status,'prepared');
 });
 
@@ -180,20 +181,20 @@ for(const change of ['payload','audit','current','policy','expired','disabled','
   if(change==='payload')extra={json:JSON.stringify({...body,deviceType:2})};
   if(change==='audit')extra={auditRef:'Different audit reference'};
   if(change==='current')s.current.untouched='Changed by another actor';
-  if(change==='policy')await s.scopes.persist(s.scopes.file,{...s.scope,revision:'new-policy'});
+  if(change==='policy')await new AccessStore(s.directory).configure(s.store,1,71,s.scope.company);
   if(change==='expired')await s.scopes.persist(s.scopes.approvalFile,{...await s.scopes.approval(),expiresAt:1});
-  if(change==='disabled')await s.scopes.persist(s.scopes.file,{...s.scope,enabled:false});
+  if(change==='disabled')await new AccessStore(s.directory).configure(s.store,0,undefined,s.scope.company);
   if(change==='account')await s.store.mutate(async state=>{state.auth.username='Different_User';});
   await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true,...extra}));
   assert.equal(s.requests.filter(r=>r.url.endsWith('updateOrderDevices')).length,0);
 });
-for(const scenario of ['wrong-location','wrong-parent','mixed-parents','zone-target','foreign-device','missing-device','duplicate-device','hasMore','missing-count','redirect','oversized','invalid-json']) test(`ownership failure stops update: ${scenario}`, async t => {
+for(const scenario of ['wrong-hierarchy','wrong-type','zone-target','foreign-device','missing-device','duplicate-device','hasMore','missing-count','redirect','oversized','invalid-json']) test(`ownership failure stops update: ${scenario}`, async t => {
   const s=await fixture(t,{respond:async(req,res)=>{
     if(scenario==='redirect'){res.writeHead(302,{Location:'/other'});res.end();return true;}
     if(scenario==='oversized'){res.end('x'.repeat(1024*1024+1));return true;}
     if(scenario==='invalid-json'){res.end('{broken');return true;}
-    if(scenario==='wrong-location'&&req.body.searchCriteria?.includes('(hierUnitId,70)')){res.end(JSON.stringify(list([{hierUnitId:70,objectNum:902,nodeType:'Location'}])));return true;}
-    if(scenario==='mixed-parents'&&req.body.searchCriteria?.includes('(hierUnitId,71)')){res.end(JSON.stringify(list([{hierUnitId:71,parentHierUnitId:70,nodeType:'RVC'},{hierUnitId:71,parentHierUnitId:80,nodeType:'RVC'}])));return true;}
+    if(scenario==='wrong-hierarchy'&&req.url.endsWith('getHierarchyNodes')){res.end(JSON.stringify(list([{hierUnitId:70,objectNum:902,nodeType:'Location'}])));return true;}
+    if(scenario==='wrong-type'&&req.body.searchCriteria?.includes('(hierUnitId,71)')){res.end(JSON.stringify(list([{hierUnitId:71,parentHierUnitId:70,nodeType:'RVC'},{hierUnitId:71,parentHierUnitId:80,nodeType:'Zone'}])));return true;}
     if(['wrong-parent','zone-target'].includes(scenario)&&req.body.searchCriteria?.includes('(hierUnitId,71)')){res.end(JSON.stringify(list([{hierUnitId:71,parentHierUnitId:scenario==='wrong-parent'?80:70,nodeType:scenario==='zone-target'?'Zone':'RVC'}])));return true;}
     if(req.url.endsWith('getOrderDevices')){
       const row={...body,hierUnitId:scenario==='foreign-device'?81:71};const data=list(scenario==='missing-device'?[]:scenario==='duplicate-device'?[row,row]:[row]);
@@ -206,38 +207,37 @@ for(const scenario of ['wrong-location','wrong-parent','mixed-parents','zone-tar
 test('one-use approval is consumed before a dropped connection; no retry/readback',async t=>{
   const s=await fixture(t,{respond:async(req,res)=>{if(req.url.endsWith('updateOrderDevices')){res.destroy();return true;}}});
   const plan=await s.prepare();await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/uncertain.*Do not blindly retry/);
-  assert.equal(s.requests.length,7);assert.equal((await s.scopes.approval()).status,'consumed');
+  assert.equal(s.requests.length,5);assert.equal((await s.scopes.approval()).status,'consumed');
 });
 test('approval persistence failure prevents update',async t=>{
-  const s=await fixture(t),plan=await s.prepare(),original=WriteScopeStore.prototype.persist;
-  WriteScopeStore.prototype.persist=async function(file,value){if(value.status==='consumed')throw new Error('Synthetic disk failure');return original.call(this,file,value);};
-  try{await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}));}finally{WriteScopeStore.prototype.persist=original;}
+  const s=await fixture(t),plan=await s.prepare(),original=WriteStateStore.prototype.persist;
+  WriteStateStore.prototype.persist=async function(file,value){if(value.status==='consumed')throw new Error('Synthetic disk failure');return original.call(this,file,value);};
+  try{await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}));}finally{WriteStateStore.prototype.persist=original;}
   assert.equal(s.requests.filter(r=>r.url.endsWith('updateOrderDevices')).length,0);
 });
 test('HTTP error bytes remain unchanged and approval stays consumed',async t=>{
   const response='{"status":400,"detail":"Synthetic validation error"}';
   const s=await fixture(t,{respond:async(req,res)=>{if(req.url.endsWith('updateOrderDevices')){res.writeHead(400);res.end(response);return true;}}});
   const plan=await s.prepare(),r=await s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true});
-  assert.equal(r.value,11);assert.equal(await responseText(r),response);assert.equal(s.requests.length,7);
+  assert.equal(r.value,11);assert.equal(await responseText(r),response);assert.equal(s.requests.length,5);
 });
 test('large update response keeps complete private-file delivery',async t=>{
   const response=JSON.stringify({value:'x'.repeat(18000),unknownField:true});
   const s=await fixture(t,{respond:async(req,res)=>{if(req.url.endsWith('updateOrderDevices')){res.end(response);return true;}}});
   const plan=await s.prepare(),r=await s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true});
-  const receipt=JSON.parse(r.stdout);assert.equal(receipt.delivery,'file');assert.equal(await readFile(receipt.path,'utf8'),response);assert.equal(s.requests.length,7);
+  const receipt=JSON.parse(r.stdout);assert.equal(receipt.delivery,'file');assert.equal(await readFile(receipt.path,'utf8'),response);assert.equal(s.requests.length,5);
 });
 test('boundary configuration requires confirmations/replacement; lock and corruption fail closed',async t=>{
   const s=await fixture(t);
-  await assert.rejects(s.scopes.configure(s.store,901,70,[71],s.scope.company,901,false),/exists/);
-  await assert.rejects(s.scopes.configure(s.store,901,70,[71],'wrong-company',901,true),/confirmations/);
+  await assert.rejects(new AccessStore(s.directory).configure(s.store,1,71,'wrong-company'),/confirmation/);
   await writeFile(s.scopes.lock,'synthetic lock');await assert.rejects(s.prepare(),/lock/);assert.equal(s.requests.length,0);
-  await writeFile(s.scopes.file,'{"product":"sts"}');await assert.rejects(s.invoke({dryRun:true}),/boundary/);
+  await writeFile(new AccessStore(s.directory).file,'{"product":"sts"}');await assert.rejects(s.invoke({dryRun:true}),/access/i);
 });
 test('new preparation retires the previous approval; missing or wrong approvals stay offline',async t=>{
   const s=await fixture(t);
   await assert.rejects(s.invoke({execute:true,approve:'a'.repeat(64),ackUpdateRisks:true}),/approval/);assert.equal(s.requests.length,0);
   const first=await s.prepare(),second=await s.prepare();assert.notEqual(first.approval,second.approval);
-  await assert.rejects(s.invoke({execute:true,approve:first.approval,ackUpdateRisks:true}),/match/);assert.equal(s.requests.length,6);
+  await assert.rejects(s.invoke({execute:true,approve:first.approval,ackUpdateRisks:true}),/match/);assert.equal(s.requests.length,4);
 });
 test('file is read once before checks; later edits cannot replace the approved wire payload',async t=>{
   let changeFile=false, file;
@@ -263,17 +263,17 @@ test('cooperating profile/boundary mutation is locked during ownership checks',a
   const s=await fixture(t,{respond:async(req,res,state)=>{
     checks++;
     await assert.rejects(state.store.mutate(async profile=>{profile.auth.username='Other_User';}),/lock/i);
-    await assert.rejects(new WriteScopeStore(state.directory).configure(state.store,901,70,[71],'test-enterprise@127.0.0.1',901,true),/lock/i);
+    await assert.rejects(new AccessStore(state.directory).configure(state.store,1,71,'test-enterprise@127.0.0.1'),/lock/i);
     return false;
   }});
-  await s.prepare();assert.equal(checks,3);
+  await s.prepare();assert.equal(checks,2);
 });
 test('output failure after dispatch is uncertain and does not restore approval',async t=>{
   const s=await fixture(t),plan=await s.prepare(),original=process.stdout.write;
   process.stdout.write=function(chunk,encoding,callback){const cb=typeof encoding==='function'?encoding:callback;cb?.(new Error('Synthetic output failure'));return true;};
   try{await assert.rejects(executeOrderDeviceUpdate(s.store,options({execute:true,approve:plan.approval,ackUpdateRisks:true}),async()=>{}),/uncertain/);}
   finally{process.stdout.write=original;}
-  assert.equal(s.requests.length,7);assert.equal((await s.scopes.approval()).status,'consumed');
+  assert.equal(s.requests.length,5);assert.equal((await s.scopes.approval()).status,'consumed');
 });
 for(const status of [401,403,500])test(`ownership HTTP ${status} is not retried or refreshed again`,async t=>{
   const s=await fixture(t,{respond:async(req,res)=>{res.writeHead(status);res.end('{"detail":"Synthetic"}');return true;}});

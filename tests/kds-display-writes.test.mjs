@@ -1,9 +1,10 @@
+import {AccessStore} from '../dist/access-policy.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,writeFile,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {setup,tokens,responseText} from './helpers.mjs';
-import {WriteScopeStore} from '../dist/write-scope.js';
+import {WriteStateStore} from '../dist/write-state.js';
 import {executeKdsWrite} from '../dist/kds-display-writes.js';
 const routes={create:'/config/sim/v2/devices/kitchenDisplays',update:'/config/sim/v2/devices/updateKitchenDisplays',delete:'/config/sim/v2/devices/deleteKitchenDisplays'};
 const body={hierUnitId:70,objectNum:4,name:{'1':'Synthetic reference display'},ipAddress:'192.0.2.40',cardId:0,videoId:0,toolbarObjNum:1,
@@ -25,7 +26,7 @@ async function fixture(t,action='update',respond){
     assert.equal(req.headers.authorization,'Bearer synthetic-id');
     if(respond&&await respond(request,res,s))return;
     if(req.url==='/config/sim/v2/hierarchy/getHierarchyNodes'){
-      assert.deepEqual(request.body,{searchCriteria:'where equals(hierUnitId,70)',include:'hierUnitId,hierStrucId,objectNum,nodeType',limit:100,offset:0});
+      assert.deepEqual(request.body,{searchCriteria:'where equals(hierUnitId,70)',include:'hierUnitId,hierStrucId,nodeType',limit:100,offset:0});
       res.end(JSON.stringify(list([{hierUnitId:70,objectNum:901,nodeType:'Location'},{hierUnitId:70,objectNum:901,nodeType:'Location'}])));return;
     }
     if(req.url==='/config/sim/v2/devices/getKitchenDisplays'){
@@ -38,8 +39,8 @@ async function fixture(t,action='update',respond){
   });
   await s.store.mutate(async state=>{state.tokens=tokens();});
   await s.store.mutateCompanies(async registry=>{registry.companies[registry.activeCompany].refreshAfter=new Date(Date.now()+86400000).toISOString();});
-  const scopes=new WriteScopeStore(s.directory,'kds-display'),company=(await s.store.loadCompanies()).activeCompany;
-  const scope=await scopes.configure(s.store,901,70,[],company,901,false);
+  const scopes=new WriteStateStore(s.directory,'kds-display'),company=(await s.store.loadCompanies()).activeCompany;
+  const scope=await new AccessStore(s.directory).configure(s.store,1,70,company);
   const opts=extra=>({hierUnitId:70,objectNum:4,quiet:true,...(action==='delete'?{}:{json:JSON.stringify(body)}),...extra});
   const invoke=(extra={},chosen=action)=>capture(()=>executeKdsWrite(chosen,s.store,opts(extra),async()=>{}));
   const prepare=async extra=>JSON.parse((await invoke({prepare:true,...extra})).stdout).data;
@@ -106,7 +107,7 @@ for(const action of ['create','update','delete'])test(`KDS ${action} existence g
 });
 for(const scenario of ['wrong-location','foreign-record','duplicate','more','missing-count'])test(`KDS rejects ${scenario} proof`,async t=>{
   const s=await fixture(t,'update',async(req,res)=>{
-    if(scenario==='wrong-location'&&req.url.endsWith('getHierarchyNodes')){res.end(JSON.stringify({items:[{hierUnitId:70,objectNum:902,nodeType:'Location'}],count:1,totalResults:1}));return true;}
+    if(scenario==='wrong-location'&&req.url.endsWith('getHierarchyNodes')){res.end(JSON.stringify({items:[{hierUnitId:80,hierStrucId:8001,objectNum:902,nodeType:'Location'}],count:1,totalResults:1}));return true;}
     if(scenario!=='wrong-location'&&req.url.endsWith('getKitchenDisplays')){
       const row={...body,hierUnitId:scenario==='foreign-record'?80:70},items=scenario==='duplicate'?[row,row]:[row];
       res.end(JSON.stringify({items,totalResults:items.length,...(scenario==='missing-count'?{}:{count:items.length}),hasMore:scenario==='more'}));return true;
@@ -138,7 +139,7 @@ test('unverified casing/extensions/null/option widths are explicit; payload is n
   const wire=s.requests.at(-1);assert.match(wire.raw,/"futureNumber":9007199254740993/);assert.equal(wire.body.toolbarObjNum,undefined);assert.equal(wire.body.toolBarObjNum,2);assert.equal(wire.body.prodItems,null);assert.equal(wire.body.kdsClientId,undefined);
 });
 test('KDS and order-device approvals are distinct but share the global write lock',async t=>{
-  const s=await fixture(t),other=new WriteScopeStore(s.directory),plan=await s.prepare();
+  const s=await fixture(t),other=new WriteStateStore(s.directory),plan=await s.prepare();
   assert.equal(other.lock,s.scopes.lock);assert.notEqual(other.approvalFile,s.scopes.approvalFile);
   await writeFile(other.approvalFile,await readFile(s.scopes.approvalFile));await assert.rejects(other.approval(),/valid prepared approval/);
   await writeFile(s.scopes.lock,'synthetic lock');await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/lock/);assert.equal(s.requests.length,2);
@@ -147,8 +148,8 @@ test('disabled/changed environment and stale approval fail closed without data c
   const s=await fixture(t),plan=await s.prepare();
   await s.scopes.persist(s.scopes.approvalFile,{...await s.scopes.approval(),expiresAt:1});
   await assert.rejects(s.invoke({execute:true,approve:plan.approval,ackUpdateRisks:true}),/expired/);
-  await s.scopes.persist(s.scopes.file,{...s.scope,enabled:false});await assert.rejects(s.invoke(),/boundary/);
-  await s.scopes.persist(s.scopes.file,s.scope);await s.store.mutate(async state=>{state.auth.username='Different_User';});await assert.rejects(s.invoke(),/environment/);assert.equal(s.requests.length,2);
+  await new AccessStore(s.directory).configure(s.store,0,undefined,s.scope.company);await assert.rejects(s.invoke(),/access/i);
+  await new AccessStore(s.directory).configure(s.store,1,70,s.scope.company);await s.store.mutate(async state=>{state.auth.username='Different_User';});await assert.rejects(s.invoke(),/access/i);assert.equal(s.requests.length,2);
 });
 test('large KDS write response uses unchanged private-file delivery',async t=>{
   const response='{"extension":"'+'x'.repeat(18000)+'"}';

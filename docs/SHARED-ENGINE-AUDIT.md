@@ -20,11 +20,22 @@ hooks are not allowed in shared configuration execution.
 |---|---|
 | Optional capture in generic request/delivery APIs | `PreparedRequest.capture` is required. Runtime checks reject omitted/mismatched context before renewal/dispatch. `ConfigurationDispatch` requires a read capture or mutation permit plus durable attempt. The optional legacy network delivery function was removed. |
 | Order-device/KDS task-name branch in guarded capture | Capture metadata resolves through compiled read operations. Task modules construct guarded definitions from the compiled mutation catalogue; unknown capabilities fail, never default to another task. |
-| Separate public-read and ownership-proof networking | Both call `exchangeConfiguration`, as do target reads and mutations. Ownership proofs save original response, manifest and projected history. They explicitly request placement IDs needed for indexing, then apply ownership validation to the saved response. |
+| Separate public-read and hierarchy-proof networking | Both call `exchangeConfiguration`, as do target reads and mutations. Hierarchy type/existence proofs save original response, manifest and projected history with placement IDs needed for indexing. Parent location ownership is not an authorization restriction. The historical `ownership` capture-purpose label remains storage metadata only. |
 | Catalogue branches on server-version name | Fixed read definitions declare the typed `catalogueRole`; generic learning uses that role. Release-establishment behavior is distinct metadata semantics, not a capture exemption. |
 | Scattered operation knowledge | `readOperations` combines reviewed routes, version, task, identity and catalogue role. `mutationOperations` is the source of mutation route/read-link/scope/namespace metadata. Resource modules supply validators/risks, not competing route decisions. Exhaustive/coherence tests cover current capabilities. |
 | Device-specific shared persistence naming | Names are isolated as on-disk compatibility metadata. Every write namespace uses `SHARED_WRITE_LOCK`; the legacy filename is intentionally retained so old/new clients cannot acquire different locks. There is no conditional device-specific locking policy. |
 | Small mutation responses lost after inline delivery | Mutations now use the same always-file exchange. A durable attempt precedes approval consumption; dispatch/outcome status and original response reference/hash are retained. No observation is invented from acknowledgment. |
+
+## Central access redesign
+
+`access-policy.ts` stores strict company/account/environment-pinned levels: 0 is the default
+read-only state, 1 permits exactly one hierarchy ID without descendants, 2 removes only the
+hierarchy restriction. Missing or legacy scopes grant nothing; malformed settings fail closed.
+`configuration-policy.ts` extracts and checks mutation targets, checks the pinned policy at permit
+issuance and rereads it before dispatch. Guarded-write alone issues permits, after consuming
+approval. Policy revision hashes bind approvals and prevent downgrade/change-away-and-back reuse.
+Resource validators no longer authorize locations/RVC sets. Endpoint type/existence checks,
+capture, payload validation, audit, approvals, journals and original shared locks remain mandatory.
 
 ## Single lifecycle
 

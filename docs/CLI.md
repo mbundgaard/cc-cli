@@ -7,7 +7,8 @@ Use `node bin/cc.js` during development. The package installs the command `cc`.
 Configuration dispatch defaults to reviewed reads, even where reads use POST. Unknown
 method/route combinations and mutations without a matching internal single-use permit
 are blocked before dispatch. Existing guarded approval is the only production issuer;
-there is no global write-mode flag. This is a CLI safety boundary, not a substitute for
+company access defaults to level 0 (read-only). Level 1 allows exactly one hierarchy ID,
+not descendants; level 2 removes only hierarchy restriction, not approvals or other safeguards. This is a CLI safety boundary, not a substitute for
 Oracle account permissions. All supported public reads use mandatory file-first capture/history, and supported updates/deletes
 require saved pre-change evidence. See
 see [design and implementation status](READ-ONLY-RECORD-HISTORY-DESIGN.md).
@@ -17,10 +18,10 @@ see [design and implementation status](READ-ONLY-RECORD-HISTORY-DESIGN.md).
 | `cc --help` | Local help |
 | `cc records list/show/history/diff ...` | [Local saved-history inspection](RECORDS.md); explicit scope, no Oracle calls or auth renewal. Network reads populate it through mandatory capture |
 | `cc endpoints` | Local hardcoded read/write inventory and version mappings |
-| `cc write-scope set --location-number ... --location-hier-unit-id ... --rvc-hier-unit-ids ... --confirm-company ... --confirm-location ... [--replace]` | Explicit local write boundary; no network |
-| `cc write-scope show` / `cc write-scope disable` | Inspect/disable the local boundary |
+| `cc access set --level <0\|1\|2> [--hier-unit-id <id>] --confirm-company <key>` | Offline, company/account/environment-pinned access; hierarchy required only at level 1; invalidates approvals |
+| `cc access show` | Offline current access; missing policy defaults to 0; legacy write scopes grant nothing |
 | `cc order-devices update --hier-unit-id ... --object-num ... --file ... [--dry-run]` | Offline exact payload review; default mode |
-| `cc order-devices update ... --prepare` | Three ownership/existence checks; proposed changes and one-use approval, no update |
+| `cc order-devices update ... --prepare` | Two hierarchy type/existence and target checks; proposed changes and one-use approval, no update |
 | `cc order-devices update ... --execute --approve ... --ack-update-risks` | Repeat checks, consume approval, send one v2 update; no readback |
 | `cc server-version [--api-version v1\|v2] [--dry-run] [--quiet]` | Explicit deployed Enterprise/CC API versions; default v2, no fallback |
 | `cc hierarchy list --organization-wide [controls]` | One explicit hierarchy-tree page; v2 preferred, explicit v1 |
@@ -69,7 +70,7 @@ location-scoped create/update/delete (including nested child settings), not a co
 [KDS displays](KDS-DISPLAYS.md) uses location-scoped
 criteria; [Order devices](ORDER-DEVICES.md) uses RVC-scoped criteria. Neither fetches
 related records automatically when listing. [Order-device updates](ORDER-DEVICE-UPDATES.md)
-require explicit ownership checks, a location/RVC boundary, matching payload identities and
+require hierarchy type/existence checks, central access authorization, matching payload identities and
 approval; optional unverified fields require --allow-unverified-fields. Before-values are saved
 and verified; no automatic restoration, merge, readback or retry. Every write derives its audit reference from the pinned
 saved username: `Muneris CC-CLI // <username>`. No --audit-ref override. The complete reference

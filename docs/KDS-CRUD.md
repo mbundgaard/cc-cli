@@ -15,16 +15,17 @@ The update endpoint is itself documented as **updated/added**, not atomic update
 The CLI requires an existing target before update/delete and confirmed absence before
 create. These checks do not prevent a concurrent actor changing the target before POST.
 
-## Explicit boundary and execution
+## Access levels and execution
 
-Reuse the configured [write boundary](ORDER-DEVICE-UPDATES.md) for the target company,
-account/environment and location. KDS writes require its **location** hierarchy ID, not
-an RVC ID. A boundary can omit --rvc-hier-unit-ids for location-only writes; order-device
-updates then have no permitted RVCs. Help, boundary configuration and dry-run stay offline.
+Use the company's [access policy](ORDER-DEVICE-UPDATES.md): level 0 is read-only by default;
+level 1 allows exactly one configured hierarchy ID (no descendants); level 2 removes only
+that hierarchy restriction. KDS endpoints still require a **Location** hierarchy ID, not an
+RVC ID. All capture, payload/target validation, preparation and one-use approval requirements
+remain at both write levels. Help, access configuration and dry-run stay offline.
 All following values are synthetic examples, not instructions to change a live account.
 
 ```sh
-cc write-scope set --location-number 901 --location-hier-unit-id 70 --confirm-company "Synthetic@idm.example.com" --confirm-location 901
+cc access set --level 1 --hier-unit-id 70 --confirm-company "Synthetic@idm.example.com"
 cc kds-displays list --hier-unit-id 70 --search-criteria "equals(objectNum,4)" --include-all detailed
 cc kds-displays update --hier-unit-id 70 --object-num 4 --file display.json --dry-run
 cc kds-displays update --hier-unit-id 70 --object-num 4 --file display.json --prepare
@@ -46,16 +47,16 @@ cc kds-displays delete --hier-unit-id 70 --object-num 4 --prepare
 cc kds-displays delete --hier-unit-id 70 --object-num 4 --execute --approve "<approval>" --ack-update-risks --confirm-delete 4
 ```
 
-Each preparation/execution performs exactly two prerequisite reads: validate the location
-number/type against the boundary; then check the target by location hierarchy ID AND
-object number. Incomplete/ambiguous/foreign responses fail closed. No hierarchy traversal,
+Each preparation/execution performs exactly two prerequisite reads: validate the explicit
+hierarchy ID exists and is type Location; then check the target by hierarchy ID AND
+object number. Location object numbers and parent ownership do not authorize writes. Incomplete/ambiguous/foreign responses fail closed. No hierarchy traversal,
 controller lookup, dependent-record repair, deletion cascade check or automatic pagination.
 
 The audit reference is automatic: `Muneris CC-CLI // <saved username>`. It must fit 50
 printable ASCII characters, without truncation or custom overrides. Controlled KDS update
 probes on CCAPI 23.8.0.1 accepted 50 and rejected 51 ASCII characters twice each.
 
-Approval binds the action/route, boundary, complete authored payload, audit reference and
+Approval binds the action/route, company-pinned access policy revision, complete authored payload, audit reference and
 fresh target record (or confirmed absence). It expires after 15 minutes and is consumed
 before dispatch. KDS stores one latest approval in `kds-display-approval.json`, distinct
 from order-device approvals. Both families share the legacy-named `order-device-write.lock`
@@ -65,7 +66,7 @@ and hold the CC registry lock during checks/write. No stale-lock removal or appr
 
 - Name translations and IP strings are submitted exactly as authored. IPs can intentionally
   match a reference location; the CLI never substitutes lab addresses, names or resolutions.
-  A database location boundary is not network isolation: copied IPs could address another
+  A hierarchy restriction is not network isolation: copied IPs could address another
   site's devices if reachable. Review this operational risk before explicit execution.
 - Root hierUnitId/objectNum must match the target flags. Never submit source hierUnitObjNum
   or kdsClientId: these are nonportable read/database identities and are rejected.

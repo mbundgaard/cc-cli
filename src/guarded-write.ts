@@ -11,12 +11,14 @@ import { exchangeConfiguration, publishConfiguration } from './configuration-exc
 import { prepareMutationAttempt } from './mutation-journal.js';
 import { CliError, Exit, localResult } from './output.js';
 import { parseJson, isRawJson } from './json.js';
-import { WriteScopeStore, withFileLock, writeIdentity, digest, positiveId, type WriteScope, type WriteApproval } from './write-scope.js';
+import { WriteStateStore, withFileLock, writeIdentity, digest, positiveId, type WriteApproval } from './write-state.js';
+
+import { AccessStore, requireAccess } from './access-policy.js';
 
 export const writeRisks = [
   'Omitted optional fields may be cleared; this is not PATCH or an automatic read/merge/write.',
   'Documentation and observed reads do not prove completeness or writability. Explicit null may clear or be rejected.',
-  'Ownership/existence and approval freshness checks are not atomic with the write. No documented conditional-write guarantee.',
+  'Target type/existence and approval freshness checks are not atomic with the write. No documented conditional-write guarantee.',
   'One top-level record only; nested settings may affect child rows. Mandatory pre-change capture is evidence, not restore capability. No automatic readback, retry, or rollback.',
 ];
 export interface GuardedWriteOptions extends QueryOptions {
@@ -26,7 +28,7 @@ export interface GuardedWriteOptions extends QueryOptions {
 export interface GuardedWriteDefinition {
   command: string; action: 'create' | 'update' | 'delete'; path: string; readPath: string;
   scope: 'location' | 'rvc'; namespace: 'order-device' | 'kds-display'; risks: readonly string[];
-  validate: (body: Record<string, unknown>, options: GuardedWriteOptions, scope: WriteScope) => string[];
+  validate: (body: Record<string, unknown>, options: GuardedWriteOptions) => string[];
 }
 export function guardedDefinition(operationId: string, command: string, risks: readonly string[], validate: GuardedWriteDefinition['validate']): GuardedWriteDefinition {
   const operation = mutationOperationById(operationId), read = readOperationById(operation.readOperationId);
@@ -65,19 +67,19 @@ function changes(before: Record<string, unknown>, after: Record<string, unknown>
 // Definitions are internal, hardcoded by task modules; never user-supplied routes/schemas.
 export async function executeGuardedWrite(definition: GuardedWriteDefinition, store: StateStore, options: GuardedWriteOptions,
   wait: (signal: AbortSignal) => Promise<void> = signal => delay(1100, undefined, {signal})): Promise<number> {
-  const scopes = new WriteScopeStore(store.directory, definition.namespace), scope = await scopes.load();
-  const initial = activeState(await store.loadCompanies());
-  if (digest(writeIdentity(initial)) !== digest({company: scope.company, apiUrl: scope.apiUrl, authDigest: scope.authDigest})) throw new CliError(Exit.state, 'Selected company/account/environment differs from the write boundary');
+  const scopes = new WriteStateStore(store.directory, definition.namespace), access = new AccessStore(store.directory);
+  const initial = activeState(await store.loadCompanies()), identity = writeIdentity(initial);
+  const scope = await access.load(identity);
+  requireAccess(scope, options.hierUnitId);
   const auditRef = auditReference(initial.auth.username);
   const body = await inputBody(options); // Read once, before auth/data activity.
   if (definition.action === 'delete' && options.json === undefined && options.file === undefined) {
     body.hierUnitId = options.hierUnitId; body.objectNum = options.objectNum;
   }
-  const unverifiedFields = definition.validate(body, options, scope), wireBody = JSON.stringify(body);
+  const unverifiedFields = definition.validate(body, options), wireBody = JSON.stringify(body);
   const plan = {action: definition.action, method: 'POST', url: scope.apiUrl + definition.path,
     headers: {'Content-Type': 'application/json', 'Simphony-AuditTrailRef': auditRef},
-    company: scope.company, locationNumber: scope.locationNumber, locationHierarchyUnitId: scope.locationHierarchyUnitId,
-    ...(definition.scope === 'rvc' ? {rvcHierarchyUnitId: options.hierUnitId} : {}),
+    company: scope.company, accessLevel: scope.level, hierUnitId: options.hierUnitId,
     objectNum: options.objectNum, body, unverifiedFields, risks: definition.risks};
   const capability = mutationOperationById(requireConfigurationOperation({method: plan.method, url: plan.url}, definition.action).id);
   const targetRead = readOperationById(capability.readOperationId);
@@ -89,11 +91,11 @@ export async function executeGuardedWrite(definition: GuardedWriteDefinition, st
   try { return await withFileLock(scopes.lock, async () => {
     const approval = options.execute ? await scopes.approval() : undefined;
     function checkApproval() {
-      if (approval && (approval.status !== 'prepared' || approval.id !== options.approve || approval.expiresAt <= Date.now())) throw new CliError(Exit.usage, 'Approval is expired, consumed or does not match; no write sent');
+      if (approval && (approval.status !== 'prepared' || approval.id !== options.approve || approval.expiresAt <= Date.now() || approval.accessPolicyHash !== digest(scope))) throw new CliError(Exit.usage, 'Approval is expired, consumed, does not match or access policy changed; prepare again; no write sent');
     }
     checkApproval();
     if (approval) await verifyCapture(store.directory, approval.beforeCapture!);
-    if (digest(await scopes.load()) !== digest(scope)) throw new CliError(Exit.state, 'Write boundary changed; prepare again');
+    if (digest(await access.load(identity)) !== digest(scope)) throw new CliError(Exit.state, 'Access policy changed; prepare again');
     await refreshCompanies(store, true, options.timeout, options.quiet);
     return withFileLock(`${store.file}.lock`, async () => {
       const currentState = activeState(await store.loadCompanies());
@@ -126,13 +128,8 @@ export async function executeGuardedWrite(definition: GuardedWriteDefinition, st
         return parsed;
       };
       try {
-        const location = rows(await read('/config/sim/v2/hierarchy/getHierarchyNodes', {searchCriteria: `where equals(hierUnitId,${scope.locationHierarchyUnitId})`, include: 'hierUnitId,hierStrucId,objectNum,nodeType', limit: 100, offset: 0}));
-        if (!location.every(row => row.hierUnitId === scope.locationHierarchyUnitId && row.objectNum === scope.locationNumber && row.nodeType === 'Location')) throw new CliError(Exit.api, 'Location identity differs from the write boundary; no write sent');
-        if (definition.scope === 'rvc') {
-          await wait(signal);
-          const rvcs = rows(await read('/config/sim/v2/hierarchy/getHierarchyNodes', {searchCriteria: `where equals(hierUnitId,${options.hierUnitId})`, include: 'hierUnitId,hierStrucId,nodeType,parentHierUnitId', limit: 100, offset: 0}));
-          if (!rvcs.every(row => row.hierUnitId === options.hierUnitId && row.nodeType === 'RVC' && row.parentHierUnitId === scope.locationHierarchyUnitId)) throw new CliError(Exit.api, 'RVC ownership differs from the write boundary; no write sent');
-        }
+        const nodes = rows(await read('/config/sim/v2/hierarchy/getHierarchyNodes', {searchCriteria: `where equals(hierUnitId,${options.hierUnitId})`, include: 'hierUnitId,hierStrucId,nodeType', limit: 100, offset: 0}));
+        if (!nodes.every(row => row.hierUnitId === options.hierUnitId && row.nodeType === (definition.scope === 'rvc' ? 'RVC' : 'Location'))) throw new CliError(Exit.api, 'Target hierarchy type/identity is invalid; no write sent');
         await wait(signal);
         const records = rows(await read(definition.readPath, {searchCriteria: `where (equals(hierUnitId,${options.hierUnitId}) and equals(objectNum,${options.objectNum}))`, includeAll: 'detailed', limit: 2, offset: 0}, true), definition.action === 'create');
         if (definition.action === 'create') {
@@ -145,7 +142,7 @@ export async function executeGuardedWrite(definition: GuardedWriteDefinition, st
           beforeCapture: options.prepare ? beforeCapture : approval?.beforeCapture});
         signal.throwIfAborted();
         if (options.prepare) {
-          const fresh: WriteApproval = {schemaVersion: 1, product: scopes.approvalProduct, id: randomBytes(32).toString('hex'), requestHash, expiresAt: Date.now() + 15 * 60 * 1000, status: 'prepared', beforeCapture};
+          const fresh: WriteApproval = {schemaVersion: 1, product: scopes.approvalProduct, id: randomBytes(32).toString('hex'), requestHash, expiresAt: Date.now() + 15 * 60 * 1000, status: 'prepared', accessPolicyHash: digest(scope), beforeCapture};
           await scopes.persist(scopes.approvalFile, fresh);
           localResult(`${definition.command} prepare`, {...plan, ownershipVerified: true,
             ...(definition.action === 'delete' ? {deleteTarget: {hierUnitId: options.hierUnitId, objectNum: options.objectNum, name: current?.name}, destructive: true} : {
@@ -154,7 +151,7 @@ export async function executeGuardedWrite(definition: GuardedWriteDefinition, st
             warning: 'Review the FULL action/payload, omitted fields and risks. Saved pre-change evidence is linked by beforeCapture; it is not a restorable write payload.'});
           return Exit.ok;
         }
-        if (!approval || requestHash !== approval.requestHash) throw new CliError(Exit.usage, 'Action, target, payload, audit reference, boundary or current record changed since preparation; prepare and approve again');
+        if (!approval || requestHash !== approval.requestHash) throw new CliError(Exit.usage, 'Action, target, payload, audit reference, access policy or current record changed since preparation; prepare and approve again');
         await wait(signal); checkApproval(); signal.throwIfAborted();
         await verifyCapture(store.directory, beforeCapture);
         const request: HttpRequest = {method: 'POST', url: plan.url, headers: {...plan.headers, Accept: 'application/json', Authorization: `Bearer ${token}`},
@@ -162,7 +159,7 @@ export async function executeGuardedWrite(definition: GuardedWriteDefinition, st
         const attempt = await prepareMutationAttempt(store.directory, request, definition.action, scope.company, approval.id, approval.beforeCapture!, beforeCapture);
         await scopes.persist(scopes.approvalFile, {...approval, status: 'consumed', executionCapture: beforeCapture, attemptPath: attempt.path});
         signal.throwIfAborted();
-        const permit = issueConfigurationWritePermit(request, definition.action);
+        const permit = await issueConfigurationWritePermit(request, definition.action, {store, policy: scope, hierUnitId: options.hierUnitId, objectNum: options.objectNum});
         dispatched = true;
         const result = await exchangeConfiguration(request, store.directory, {kind: 'write', permit, attempt});
         const code = await publishConfiguration(result, definition.command, options.quiet);
