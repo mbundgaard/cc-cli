@@ -141,10 +141,15 @@ try {
       assert.equal(await invoke(['access','set','--level','1','--hier-unit-id','71','--confirm-company',saved.activeCompany]),0);
       const updateArgs=['order-devices','update','--hier-unit-id','71','--object-num','3','--json',JSON.stringify(updateBody),'--quiet'];
       assert.equal(await invoke([...updateArgs,'--dry-run']),0);assert.equal(calls,readCalls);
-      assert.equal(await invoke([...updateArgs,'--prepare']),0);assert.equal(calls,readCalls+3);assert.equal(updates,0);
+      // Prepare reads only the target hierarchy unit and the target record; no location ownership read.
+      assert.equal(await invoke([...updateArgs,'--prepare']),0);assert.equal(calls,readCalls+2);assert.equal(updates,0);
       const approval=JSON.parse(await readFile(${JSON.stringify(path.join(temp, 'auth-state', 'order-device-approval.json'))},'utf8'));
-      assert.equal(await invoke([...updateArgs,'--execute','--approve',approval.id,'--ack-update-risks']),0);assert.equal(calls,readCalls+7);assert.equal(updates,1);
+      assert.equal(await invoke([...updateArgs,'--execute','--approve',approval.id,'--ack-update-risks']),0);assert.equal(calls,readCalls+5);assert.equal(updates,1);
       kdsPhase=true;
+      // Level 1 is limited to the exact unit 71: a KDS write to 70 is refused before any Oracle call.
+      const blocked=calls;
+      assert.notEqual(await invoke(['kds-displays','create','--hier-unit-id','70','--object-num','4','--quiet','--json',JSON.stringify(kdsBody),'--prepare']),0);assert.equal(calls,blocked);
+      assert.equal(await invoke(['access','set','--level','1','--hier-unit-id','70','--confirm-company',saved.activeCompany]),0);
       for(const action of ['create','update','delete']) {
         const before=calls;
         const args=['kds-displays',action,'--hier-unit-id','70','--object-num','4','--quiet',...(action==='delete'?[]:['--json',JSON.stringify(kdsBody)])];
